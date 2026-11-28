@@ -241,3 +241,22 @@ jobs:
           tests/test_migration_review_postgres_integration.py
           tests/test_usuarios_admin_postgres_integration.py
           tests/test_google_identity_postgres_integration.py
+
+  frontend-auth-tests:
+    name: Frontend / segurança da sessão Google
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: bravo-shadow/frontend
+    steps:
+      - name: Baixar repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Executar testes do cliente de autenticação
+        run: npm test
