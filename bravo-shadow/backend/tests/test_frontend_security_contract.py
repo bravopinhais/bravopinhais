@@ -17,6 +17,7 @@ def test_api_bootstrap_requires_explicit_same_origin_configuration():
     assert "api.origin !== window.location.origin" in BOOTSTRAP
     assert BOOTSTRAP.index("settings = validateConfig(config)") < BOOTSTRAP.index("sessionController = await initializeGoogleSession")
     assert "const config = window.BRAVO_SHADOW_CONFIG" in BOOTSTRAP
+    assert '<script src="/api/v1/auth/config.js"></script>' in HTML
 
 
 def test_business_api_uses_one_shared_http_transport():
