@@ -60,6 +60,10 @@ class AcertosEstoqueService:
             or not actor.subject.strip()
         ):
             raise HTTPException(status_code=403, detail="Identidade autenticada obrigatória para acertos de estoque auditados.")
+        if self.audit_sink is not None and (
+            not isinstance(request_id, str) or not request_id.strip()
+        ):
+            raise HTTPException(status_code=400, detail="Identificador da requisição obrigatório para auditoria de acertos de estoque.")
         product = self.inventory_service.get(data.produtoId)
         reason_name = data.motivo
         if data.motivoId:
