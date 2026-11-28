@@ -14,6 +14,8 @@ on:
       - "requirements.txt"
       - "bravo-shadow/.dockerignore"
       - "bravo-shadow/docs/verificar-privilegios-rls-somente-leitura.sql"
+      - "bravo-shadow/docs/sql-roles-runtime-proposta-nao-executar.sql"
+      - "bravo-shadow/scripts/homologar-roles-runtime-postgres.py"
       - "bravo-shadow/docs/contrato-pacote-evidencias-preparacao.md"
       - "bravo-shadow/docs/catalogo-dominios-legado-e-status-contratos.md"
       - "bravo-shadow/supabase/**"
@@ -113,7 +115,7 @@ jobs:
     timeout-minutes: 10
     services:
       postgres:
-        image: postgres:16
+        image: postgres:17
         env:
           POSTGRES_USER: bravo_test
           POSTGRES_PASSWORD: bravo_test
@@ -174,12 +176,22 @@ jobs:
                       migration.read_text(encoding="utf-8"), prepare=False
                   )
 
+              runtime_proposal = root / "docs" / "sql-roles-runtime-proposta-nao-executar.sql"
+              print(f"Aplicando proposta somente no PostgreSQL efêmero: {runtime_proposal.name}")
+              connection.execute(runtime_proposal.read_text(encoding="utf-8"), prepare=False)
+
               audit = root / "scripts" / "validar-catalogo-local.sql"
               print(f"Auditando catálogo: {audit.name}")
               connection.execute(audit.read_text(encoding="utf-8"), prepare=False)
 
           print("Sete migrations aplicadas e auditoria do catálogo concluída.")
           PY
+
+
+      - name: Homologar privilégios efetivos, RLS e bloqueios
+        env:
+          BRAVO_SHADOW_TEST_DATABASE_URL: postgresql://bravo_test:bravo_test@127.0.0.1:5432/bravo_shadow_test
+        run: python ../scripts/homologar-roles-runtime-postgres.py
 
       - name: Executar inspeção SQL somente leitura no PostgreSQL descartável
         env:
