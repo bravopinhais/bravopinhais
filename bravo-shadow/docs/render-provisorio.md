@@ -38,8 +38,9 @@ O Render Free pode suspender o serviço após inatividade, apresentar retomada l
 ## Estado
 
 - Blueprint versionado: preparado.
-- Serviço Render: ainda não criado.
-- Conexão Render/conta: depende de o usuário conectar o provedor.
+- Blueprint Render: criado na conta conectada, com sincronização automática desativada e sem recursos provisionados.
+- Serviço Render: ainda não criado; o primeiro plano de sincronização não foi aprovado.
+- Conexão Render/conta: confirmada; nenhuma publicação foi autorizada.
 - Banco Supabase: sem alterações.
 - Deploy: não executado.
 - Dados reais: não utilizados.
