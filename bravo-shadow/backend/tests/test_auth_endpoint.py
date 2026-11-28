@@ -149,3 +149,35 @@ def test_public_auth_config_script_enables_google_only_for_postgres_shadow(monke
     assert client_id in response.text
     assert "window.location.origin" in response.text
     assert response.headers["cache-control"] == "no-store"
+
+
+def test_auth_me_returns_capabilities_from_internal_operator_profile_only():
+    application = create_app(storage_backend="memory")
+    application.state.google_token_verifier = lambda token: {
+        "sub": "google-operator-123",
+        "email": "operador@example.com",
+        "email_verified": True,
+    }
+    application.state.services.usuarios.create(
+        UsuarioInput(
+            email="operador@example.com",
+            nome="Operador de teste",
+            loja="Bravo Shadow",
+            cargo="Operação",
+            perfil="Operador",
+            status="Ativo",
+        )
+    )
+
+    response = TestClient(application).get(
+        "/api/v1/auth/me",
+        headers={"Authorization": "Bearer token-de-teste"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["profile"] == "Operador"
+    assert "financeiro:read" in body["capabilities"]
+    assert "usuarios:read" not in body["capabilities"]
+    assert "usuarios:create" not in body["capabilities"]
+    assert body["capabilities"] == sorted(set(body["capabilities"]))
