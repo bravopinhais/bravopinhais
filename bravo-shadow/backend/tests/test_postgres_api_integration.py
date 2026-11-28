@@ -290,7 +290,7 @@ def test_postgres_routes_create_read_update_and_enforce_references(postgres_api)
         assert any(
             sql.lstrip().startswith("INSERT INTO bravo_shadow.audit_events")
             for sql, _params in connection.statements
-        )
+        ), f"Mutação sem INSERT de auditoria na mesma conexão: {connection.statements!r}"
     assert len(state.audit_events) >= len(mutation_connections)
     assert all(params[7] for params in state.audit_events)
 
