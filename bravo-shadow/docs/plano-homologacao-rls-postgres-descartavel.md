@@ -1815,3 +1815,54 @@ Não foram encontradas cláusulas `ON DELETE CASCADE` no rascunho examinado. Iss
 5. Verificar que os endpoints convertem os conflitos de FK esperados em HTTP 409, sem expor detalhes SQL.
 
 **Status:** regras de FK e tratamento de erro revisados estaticamente; testes reais de exclusão ainda pendentes. Nenhuma migration, grant, role, policy, DDL remoto ou conexão externa foi executada nesta etapa.
+
+
+## 32. Fechamento da fronteira de conexão — proposta técnica para homologação (28/11/2026)
+
+**Status:** decisão técnica proposta a partir da revisão estática; ainda não aprovada, codificada ou aplicada em banco.
+
+### 32.1 Uma identidade runtime para a API nesta fase
+
+A revisão dos adaptadores confirmou que o backend usa a mesma conexão em operações que precisam ser atômicas. Exemplos concretos:
+
+- atualização/desativação administrativa de usuário e INSERT em `audit_events` compartilham a mesma transação;
+- movimentação de estoque, atualização do saldo e INSERT do histórico compartilham a mesma transação.
+
+Por isso, **não separar agora a credencial do sink de auditoria geral da credencial dos repositórios de domínio**. Duas fábricas independentes poderiam quebrar a atomicidade ou exigir um protocolo distribuído que o código atual não implementa.
+
+Proposta para a primeira homologação:
+- uma única identidade técnica privada `bravo_shadow_runtime` para a API;
+- grants agregados estritamente à matriz CRUD observada nos adaptadores, com exceções explícitas para tabelas imutáveis;
+- INSERT, sem SELECT/UPDATE/DELETE, em `audit_events`;
+- sem ownership, SUPERUSER, BYPASSRLS, CREATEROLE, CREATEDB ou membership em role privilegiada;
+- acesso somente ao schema privado `bravo_shadow`, por policies direcionadas à role runtime e grants explícitos;
+- nenhuma exposição do schema pela Data API.
+
+A role runtime não substitui as verificações de identidade e autorização da aplicação. O backend continua responsável por validar o token Google, localizar exatamente um usuário interno ativo e aplicar as permissões do perfil antes de cada operação.
+
+### 32.2 Identidades fora do runtime
+
+- **Owner/migrator:** identidade separada, usada somente em procedimento controlado de preparação e atualização de schema. Nunca configurar sua URL no serviço Render.
+- **Ledger de revisão de migração:** permanece desativado e sem conexão no composition root. Se for ativado futuramente, sua credencial e seus privilégios serão desenhados separadamente, sem reutilizar a credencial owner/migrator.
+- **Supabase roles padrão:** `anon`, `authenticated` e `service_role` não serão usadas como atalho para o backend nem receberão acesso ao schema privado.
+
+### 32.3 Matriz de privilégios a transformar em SQL somente após revisão
+
+A role runtime deverá receber somente as operações que os adaptadores realmente executam. Em particular:
+- `acertos_estoque`: SELECT e INSERT; negar UPDATE e DELETE;
+- `audit_events`: INSERT apenas;
+- `usuarios`: SELECT, INSERT e UPDATE; negar DELETE;
+- `condominio`: SELECT, INSERT e UPDATE; negar DELETE;
+- demais tabelas de domínio: operações CRUD conforme a matriz estática desta documentação, sujeitas à revisão das constraints e dos fluxos HTTP.
+
+RLS deverá ter policies explícitas para a role privada, sem policies abertas a PUBLIC, anon ou authenticated. A matriz SQL final também precisa considerar locks de tabela, FKs, privilégios de schema e funções, ownership, memberships e herança. Não usar GRANT ALL como substituto dessa revisão.
+
+### 32.4 Próxima homologação permitida
+
+1. Materializar esta proposta em migration revisável, sem executá-la em Supabase hospedado.
+2. Aplicar somente em PostgreSQL descartável local/CI, com owner/migrator e login runtime independentes.
+3. Conectar com credenciais próprias de cada identidade e registrar `session_user`, `current_user`, atributos da role, memberships e privilégios efetivos.
+4. Provar operações permitidas e negadas por tabela, incluindo DDL, TRUNCATE, UPDATE/DELETE nas tabelas imutáveis, FKs e atomicidade negócio + auditoria.
+5. Descartar o banco de teste e registrar hashes/saídas sem segredos.
+
+A execução de qualquer migration no projeto Supabase Shadow hospedado continua bloqueada até revisão do SQL, evidências de homologação descartável e autorização explícita do usuário. Nenhuma alteração de role, grant, policy, schema ou dado remoto é autorizada por esta proposta.
