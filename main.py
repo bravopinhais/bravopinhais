@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 ROOT = Path(__file__).resolve().parent
@@ -59,6 +59,20 @@ else:
                 "reason": "A API permanece bloqueada até a configuração segura do ambiente.",
                 "missing_configuration": missing,
             },
+        )
+
+    @app.get("/api/v1/auth/config.js", tags=["Autenticação"])
+    async def disabled_auth_config() -> Response:
+        # A interface pode carregar o bootstrap sem erro de rede, mas o login
+        # continua explicitamente desabilitado enquanto faltar configuração.
+        script = (
+            "window.BRAVO_SHADOW_CONFIG = Object.freeze("
+            '{"enabled":false,"clientId":null,"apiBase":window.location.origin});'
+        )
+        return Response(
+            content=script,
+            media_type="application/javascript",
+            headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
         )
 
     @app.api_route(
