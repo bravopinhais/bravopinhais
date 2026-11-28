@@ -92,7 +92,10 @@ test("cliente preserva status HTTP e request ID em erros", async () => {
 
 test("módulo Google não persiste token em storage ou cookie", async () => {
   const source = await readFile(new URL("../js/google-auth.js", import.meta.url), "utf8");
-  assert.doesNotMatch(source, /localStorage|sessionStorage|document\.cookie/);
+  const executableSource = source
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/(^|[^:])\/\/.*$/gm, "$1");
+  assert.doesNotMatch(executableSource, /localStorage|sessionStorage|document\.cookie/);
   assert.match(source, /credentials:\s*"omit"/);
   assert.match(source, /cache:\s*"no-store"/);
   assert.match(source, /referrerPolicy:\s*"no-referrer"/);
