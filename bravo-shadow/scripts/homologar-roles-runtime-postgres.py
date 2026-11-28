@@ -23,8 +23,7 @@ def expect_denied(connection: psycopg.Connection, statement: str) -> None:
 def main() -> None:
     with psycopg.connect(DATABASE_URL, autocommit=True) as owner:
         owner.execute(
-            f"CREATE ROLE {LOGIN_ROLE} LOGIN PASSWORD %s",
-            (LOGIN_PASSWORD,),
+            f"CREATE ROLE {LOGIN_ROLE} LOGIN PASSWORD '{LOGIN_PASSWORD}'"
         )
         owner.execute(
             f"GRANT bravo_shadow_runtime TO {LOGIN_ROLE} "
