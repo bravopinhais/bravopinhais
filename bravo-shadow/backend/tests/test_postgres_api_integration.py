@@ -270,6 +270,30 @@ def test_postgres_routes_create_read_update_and_enforce_references(postgres_api)
     assert all(connection.closed == 1 for connection in connections)
     assert all(connection.cursors_closed == connection.cursors_created for connection in connections)
 
+    # Cada mutação de negócio deve inserir seu evento de auditoria na mesma
+    # conexão PostgreSQL, para que commit/rollback cubra ambos.
+    mutation_prefixes = (
+        "INSERT INTO bravo_shadow.plano_contas",
+        "UPDATE bravo_shadow.plano_contas",
+        "DELETE FROM bravo_shadow.plano_contas",
+        "INSERT INTO bravo_shadow.financeiro",
+        "UPDATE bravo_shadow.financeiro",
+        "DELETE FROM bravo_shadow.financeiro",
+    )
+    mutation_connections = [
+        connection
+        for connection in connections
+        if any(sql.lstrip().startswith(mutation_prefixes) for sql, _params in connection.statements)
+    ]
+    assert mutation_connections
+    for connection in mutation_connections:
+        assert any(
+            sql.lstrip().startswith("INSERT INTO bravo_shadow.audit_events")
+            for sql, _params in connection.statements
+        )
+    assert len(state.audit_events) >= len(mutation_connections)
+    assert all(params[7] for params in state.audit_events)
+
 
 def test_postgres_routes_reject_duplicate_account_code(postgres_api):
     client, _state, _connections = postgres_api
