@@ -15,6 +15,7 @@ if (root) {
   status.setAttribute("aria-live", "polite");
   root.replaceChildren(status);
 
+  const config = window.BRAVO_SHADOW_CONFIG;
   const disabledMessage = "Login Google bloqueado: API HTTPS e configuração Shadow ainda não confirmadas.";
 
   function showStatus(message, state = "") {
@@ -62,16 +63,7 @@ if (root) {
   async function start() {
     let settings;
     try {
-      const response = await fetch("/api/v1/auth/config", {
-        method: "GET",
-        cache: "no-store",
-        credentials: "omit",
-        referrerPolicy: "no-referrer",
-        redirect: "error",
-      });
-      if (!response.ok) throw new Error(disabledMessage);
-      const serverConfig = await response.json();
-      settings = validateConfig({ ...serverConfig, apiBase: window.location.origin });
+      settings = validateConfig(config);
     } catch (error) {
       showStatus(error.message || disabledMessage);
       return;
