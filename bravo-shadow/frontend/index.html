@@ -172,10 +172,18 @@ window.addEventListener("bravo:session-ready",event=>{
  const user=event.detail?.user;
  if(!user||!Array.isArray(user.capabilities))return;
  bravoCurrentUser=user;
+ const loginGate=document.getElementById("bravo-login-gate");
+ const appShell=document.getElementById("bravo-app-shell");
+ if(loginGate)loginGate.hidden=true;
+ if(appShell)appShell.hidden=false;
  refreshModuleVisibility();
 });
 window.addEventListener("bravo:session-ended",()=>{
  bravoCurrentUser=null;
+ const loginGate=document.getElementById("bravo-login-gate");
+ const appShell=document.getElementById("bravo-app-shell");
+ if(appShell)appShell.hidden=true;
+ if(loginGate)loginGate.hidden=false;
  refreshModuleVisibility();
  if(moduloAtual!=="dashboard")openModule("dashboard");
 });
