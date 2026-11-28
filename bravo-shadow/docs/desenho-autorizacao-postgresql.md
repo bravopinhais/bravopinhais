@@ -96,3 +96,18 @@ Até essa camada existir e ser testada, não considerar a autorização individu
 - Nenhuma role ou policy criada.
 - Nenhuma conexão ou alteração em banco remoto.
 - O backend deve permanecer no modo padrão `memory` até os critérios de aceite serem cumpridos.
+
+
+## Proposta SQL preparada para revisão — 28/11/2026
+
+Foi criado o arquivo `docs/sql-roles-runtime-proposta-nao-executar.sql`, fora da pasta de migrations, para revisão e futura homologação exclusivamente em PostgreSQL descartável.
+
+O rascunho:
+- define uma role de grupo `bravo_shadow_runtime` sem LOGIN e sem atributos administrativos;
+- exige provisionar separadamente uma identidade LOGIN, sem senha no repositório;
+- concede somente USAGE no schema privado e privilégios explícitos por tabela;
+- restringe `acertos_estoque` a SELECT/INSERT, `audit_events` a INSERT e não concede DELETE em `usuarios` ou `condominio`;
+- mantém `google_identities`, tabelas de revisão e tabelas de preparação/importação sem acesso para o runtime;
+- cria policies RLS direcionadas à role de grupo apenas nas tabelas operacionais concedidas.
+
+**Não é uma migration versionada e não foi executado.** A role, membership, semântica de policies para login membro, lock de `module_settings`, privilégios efetivos, FKs, DDL/TRUNCATE e operações negativas precisam ser testados em sessões independentes num banco descartável. A proposta não autoriza aplicar SQL no projeto Supabase hospedado nem configurar `BRAVO_DATABASE_URL` no Render.
