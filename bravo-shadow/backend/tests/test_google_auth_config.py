@@ -14,7 +14,7 @@ def test_public_google_config_is_disabled_for_memory_backend(monkeypatch):
 
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
-    assert "enabled:false" in response.text
+    assert '\"enabled\":false' in response.text
     assert CLIENT_ID not in response.text
 
 
@@ -30,8 +30,8 @@ def test_public_google_config_is_disabled_without_client_id(monkeypatch):
     response = TestClient(app).get("/api/v1/auth/config.js")
 
     assert response.status_code == 200
-    assert "enabled:false" in response.text
-    assert "clientId:null" in response.text
+    assert '\"enabled\":false' in response.text
+    assert '\"clientId\":null' in response.text
 
 
 def test_public_google_config_enables_only_public_client_id_for_postgres(monkeypatch):
@@ -47,7 +47,7 @@ def test_public_google_config_enables_only_public_client_id_for_postgres(monkeyp
 
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
-    assert "enabled:true" in response.text
+    assert '\"enabled\":true' in response.text
     assert CLIENT_ID in response.text
     assert "clientSecret" not in response.text
     assert "service_role" not in response.text
