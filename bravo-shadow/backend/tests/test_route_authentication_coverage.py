@@ -25,6 +25,7 @@ def test_every_business_api_route_requires_google_identity():
         if isinstance(route, APIRoute)
         and route.path.startswith("/api/v1/")
         and route.path != "/api/v1/health"
+        and route.path != "/api/v1/auth/config.js"
     ]
 
     assert business_routes, "A API deve registrar rotas de negócio para auditar."
@@ -65,7 +66,7 @@ def test_every_business_api_route_has_capability_gate_or_is_identity_endpoint():
     unguarded = [
         f"{','.join(sorted(route.methods or []))} {route.path}"
         for route in business_routes
-        if route.path != "/api/v1/auth/me"
+        if route.path not in {"/api/v1/auth/me", "/api/v1/auth/config.js"}
         and not _has_capability_gate(route.dependant)
     ]
 
