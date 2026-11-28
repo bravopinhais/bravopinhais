@@ -121,18 +121,20 @@ def test_auth_me_rejects_google_identity_without_verified_email():
     assert response.status_code == 401
 
 
-def test_public_auth_config_is_disabled_without_postgres(monkeypatch):
+def test_public_auth_config_script_is_disabled_without_postgres(monkeypatch):
     monkeypatch.setenv("GOOGLE_CLIENT_ID", "846780362249-example.apps.googleusercontent.com")
     client = TestClient(create_app(storage_backend="memory"))
 
-    response = client.get("/api/v1/auth/config")
+    response = client.get("/api/v1/auth/config.js")
 
     assert response.status_code == 200
-    assert response.json() == {"enabled": False, "clientId": None}
+    assert '"enabled":false' in response.text
+    assert '"clientId":null' in response.text
     assert response.headers["cache-control"] == "no-store"
+    assert response.headers["x-content-type-options"] == "nosniff"
 
 
-def test_public_auth_config_enables_google_only_for_postgres_shadow(monkeypatch):
+def test_public_auth_config_script_enables_google_only_for_postgres_shadow(monkeypatch):
     client_id = "846780362249-example.apps.googleusercontent.com"
     monkeypatch.setenv("GOOGLE_CLIENT_ID", client_id)
     application = create_app(
@@ -140,8 +142,10 @@ def test_public_auth_config_enables_google_only_for_postgres_shadow(monkeypatch)
         postgres_connection_factory=lambda: None,
     )
 
-    response = TestClient(application).get("/api/v1/auth/config")
+    response = TestClient(application).get("/api/v1/auth/config.js")
 
     assert response.status_code == 200
-    assert response.json() == {"enabled": True, "clientId": client_id}
+    assert '"enabled":true' in response.text
+    assert client_id in response.text
+    assert "window.location.origin" in response.text
     assert response.headers["cache-control"] == "no-store"
