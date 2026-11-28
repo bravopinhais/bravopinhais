@@ -28,8 +28,13 @@ async def public_auth_config(request: Request, response: Response) -> dict[str, 
     """Expõe somente o Client ID público e habilita login apenas no PostgreSQL Shadow."""
     response.headers["Cache-Control"] = "no-store"
     client_id = os.getenv("GOOGLE_CLIENT_ID", "").strip()
-    valid_client_id = bool(
-        re.fullmatch(r"\\d+-[a-z0-9-]+\\.apps\\.googleusercontent\\.com", client_id, re.IGNORECASE)
+    client_parts = client_id.split("-", 1)
+    valid_client_id = (
+        len(client_parts) == 2
+        and client_parts[0].isdigit()
+        and client_parts[0] != ""
+        and client_parts[1].endswith(".apps.googleusercontent.com")
+        and len(client_parts[1]) > len(".apps.googleusercontent.com")
     )
     enabled = request.app.state.storage_backend == "postgres" and valid_client_id
     return {
