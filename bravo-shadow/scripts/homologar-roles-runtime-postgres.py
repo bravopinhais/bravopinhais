@@ -91,10 +91,9 @@ def main() -> None:
         ).fetchone()[0]
         assert audit_policy == 1
 
-    login_url = DATABASE_URL.replace(
-        "://", f"://{LOGIN_ROLE}:{LOGIN_PASSWORD}@", 1
-    )
-    with psycopg.connect(login_url) as runtime:
+    with psycopg.connect(
+        DATABASE_URL, user=LOGIN_ROLE, password=LOGIN_PASSWORD
+    ) as runtime:
         identity = runtime.execute(
             "SELECT session_user, current_user, "
             "pg_has_role(current_user, 'bravo_shadow_runtime', 'USAGE'), "
