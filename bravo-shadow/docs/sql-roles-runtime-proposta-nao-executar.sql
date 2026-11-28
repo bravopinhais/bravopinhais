@@ -21,12 +21,12 @@ DO $$
 DECLARE
     r record;
 BEGIN
-    SELECT rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls, rolcanlogin
+    SELECT rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls, rolcanlogin, rolinherit
       INTO r
       FROM pg_catalog.pg_roles
      WHERE rolname = 'bravo_shadow_runtime';
     IF r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication
-       OR r.rolbypassrls OR r.rolcanlogin THEN
+       OR r.rolbypassrls OR r.rolcanlogin OR NOT r.rolinherit THEN
         RAISE EXCEPTION 'bravo_shadow_runtime possui atributos incompatíveis';
     END IF;
 END
