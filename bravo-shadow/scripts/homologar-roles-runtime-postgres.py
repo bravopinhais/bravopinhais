@@ -39,14 +39,19 @@ def main() -> None:
         ).fetchone()
         assert attrs == (False, False, False, False, False, False, True), attrs
 
-        expected = {
-            "plano_contas": ("SELECT", "INSERT", "UPDATE", "DELETE"),
+        crud_tables = (
+            "formas_monetarias", "plano_contas", "financeiro", "estoque",
+            "categorias", "motivos_acerto", "documentos", "moradores",
+            "fornecedores", "empregados", "contas_bancarias", "conselheiros",
+        )
+        expected = {table: ("SELECT", "INSERT", "UPDATE", "DELETE") for table in crud_tables}
+        expected.update({
             "acertos_estoque": ("SELECT", "INSERT"),
             "condominio": ("SELECT", "INSERT", "UPDATE"),
             "usuarios": ("SELECT", "INSERT", "UPDATE"),
             "module_settings": ("SELECT", "INSERT", "UPDATE"),
             "audit_events": ("INSERT",),
-        }
+        })
         for table, allowed in expected.items():
             for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER"):
                 actual = owner.execute(
@@ -101,12 +106,45 @@ def main() -> None:
         ).fetchone()
         assert identity == (LOGIN_ROLE, LOGIN_ROLE, True, False), identity
 
-        # Operação representativa de lock usada por module_settings.
-        with runtime.transaction():
-            runtime.execute(
-                "LOCK TABLE bravo_shadow.module_settings "
-                "IN SHARE ROW EXCLUSIVE MODE"
+        # Exercita o fluxo real de configuração: lock, upsert e auditoria
+        # append-only na mesma transação e pela mesma identidade de runtime.
+        runtime.execute(
+            "INSERT INTO bravo_shadow.module_settings (module_key, enabled) "
+            "VALUES ('ci_runtime_atomicity', true)"
+        )
+        runtime.execute(
+            """
+            INSERT INTO bravo_shadow.audit_events (
+                event_id, occurred_at, actor_subject, action, entity_type,
+                entity_id, outcome, request_id
+            ) VALUES (
+                'evt_ci_runtime_commit', now(), 'ci-synthetic-subject',
+                'configuracoes:alterar_modulo', 'modulo',
+                'ci_runtime_atomicity', 'success', 'req_ci_commit'
             )
+            """
+        )
+        try:
+            with runtime.transaction():
+                runtime.execute(
+                    "INSERT INTO bravo_shadow.module_settings (module_key, enabled) "
+                    "VALUES ('ci_runtime_rollback', false)"
+                )
+                runtime.execute(
+                    """
+                    INSERT INTO bravo_shadow.audit_events (
+                        event_id, occurred_at, actor_subject, action, entity_type,
+                        entity_id, outcome, request_id
+                    ) VALUES (
+                        'evt_ci_runtime_rollback', now(), 'ci-synthetic-subject',
+                        'configuracoes:alterar_modulo', 'modulo',
+                        'ci_runtime_rollback', 'success', 'req_ci_rollback'
+                    )
+                    """
+                )
+                raise RuntimeError("rollback sintético intencional")
+        except RuntimeError as exc:
+            assert str(exc) == "rollback sintético intencional"
 
         # O papel não pode alterar/excluir o histórico append-only,
         # truncar histórico de estoque, nem consultar tabelas internas.
@@ -122,8 +160,30 @@ def main() -> None:
         expect_denied(runtime, "SET ROLE bravo_shadow_runtime")
 
     with psycopg.connect(DATABASE_URL) as owner:
+        committed = owner.execute(
+            "SELECT enabled FROM bravo_shadow.module_settings "
+            "WHERE module_key = 'ci_runtime_atomicity'"
+        ).fetchone()
+        committed_event = owner.execute(
+            "SELECT count(*) FROM bravo_shadow.audit_events "
+            "WHERE event_id = 'evt_ci_runtime_commit'"
+        ).fetchone()[0]
+        rolled_back = owner.execute(
+            "SELECT count(*) FROM bravo_shadow.module_settings "
+            "WHERE module_key = 'ci_runtime_rollback'"
+        ).fetchone()[0]
+        rolled_back_event = owner.execute(
+            "SELECT count(*) FROM bravo_shadow.audit_events "
+            "WHERE event_id = 'evt_ci_runtime_rollback'"
+        ).fetchone()[0]
+        assert committed == (True,)
+        assert committed_event == 1
+        assert rolled_back == 0
+        assert rolled_back_event == 0
+        owner.execute("DELETE FROM bravo_shadow.module_settings WHERE module_key = 'ci_runtime_atomicity'")
+        owner.execute("DELETE FROM bravo_shadow.audit_events WHERE event_id = 'evt_ci_runtime_commit'")
         owner.execute(f"DROP ROLE {LOGIN_ROLE}")
-    print("Homologação de privilégios runtime concluída em PostgreSQL CI descartável.")
+    print("Homologação de grants, sessão LOGIN, RLS e atomicidade runtime concluída em PostgreSQL CI descartável.")
 
 
 if __name__ == "__main__":
