@@ -1,5 +1,5 @@
+import json
 import os
-import re
 
 from fastapi import APIRouter, Depends, Request, Response
 
@@ -23,10 +23,10 @@ async def current_user(
     }
 
 
-@router.get("/config")
-async def public_auth_config(request: Request, response: Response) -> dict[str, object]:
-    """Expõe somente o Client ID público e habilita login apenas no PostgreSQL Shadow."""
-    response.headers["Cache-Control"] = "no-store"
+
+@router.get("/config.js", response_class=Response)
+async def public_auth_config(request: Request) -> Response:
+    """Entrega configuração pública mínima por script same-origin; nunca expõe segredos."""
     client_id = os.getenv("GOOGLE_CLIENT_ID", "").strip()
     client_parts = client_id.split("-", 1)
     valid_client_id = (
@@ -37,7 +37,21 @@ async def public_auth_config(request: Request, response: Response) -> dict[str, 
         and len(client_parts[1]) > len(".apps.googleusercontent.com")
     )
     enabled = request.app.state.storage_backend == "postgres" and valid_client_id
-    return {
+    config = {
         "enabled": enabled,
         "clientId": client_id if enabled else None,
+        "apiBase": "window.location.origin",
     }
+    script = (
+        "window.BRAVO_SHADOW_CONFIG = Object.freeze("
+        + json.dumps(config, separators=(",", ":")).replace(
+            '"apiBase":"window.location.origin"',
+            '"apiBase":window.location.origin',
+        )
+        + ");"
+    )
+    return Response(
+        content=script,
+        media_type="application/javascript",
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+    )
