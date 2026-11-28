@@ -75,9 +75,10 @@ class FakeCursor:
                 "id": item_id, "codigo": codigo, "nome": nome, "tipo": tipo, "version": 1,
             }
             self.rowcount = 1
+            self.connection.successful_mutations.append(sql)
             return
 
-        if sql.startswith("INSERT INTO bravo_shadow.financeiro"):
+        if sql.startswith("INSERT INTO bravo_shadow.financeiro"): 
             item_id, tipo, account_id, historico, amount = params
             if account_id is not None and account_id not in state.plan_accounts:
                 raise self._db_error("23503")
@@ -86,9 +87,10 @@ class FakeCursor:
                 "historico": historico, "valor": Decimal(amount), "version": 1,
             }
             self.rowcount = 1
+            self.connection.successful_mutations.append(sql)
             return
 
-        if sql.startswith("UPDATE bravo_shadow.plano_contas SET"):
+        if sql.startswith("UPDATE bravo_shadow.plano_contas SET"): 
             codigo, nome, tipo, item_id, expected = params
             item = state.plan_accounts.get(item_id)
             if item and item["version"] == expected:
@@ -97,6 +99,7 @@ class FakeCursor:
                     raise self._db_error("23505")
                 item.update(codigo=codigo, nome=nome, tipo=tipo, version=expected + 1)
                 self.rowcount = 1
+                self.connection.successful_mutations.append(sql)
             return
 
         if sql.startswith("UPDATE bravo_shadow.financeiro SET"):
@@ -110,17 +113,22 @@ class FakeCursor:
                     valor=Decimal(amount), version=expected + 1,
                 )
                 self.rowcount = 1
+                self.connection.successful_mutations.append(sql)
             return
 
-        if sql.startswith("DELETE FROM bravo_shadow.plano_contas"):
+        if sql.startswith("DELETE FROM bravo_shadow.plano_contas"): 
             item_id = params[0]
             if any(row["plano_conta_id"] == item_id for row in state.financial_titles.values()):
                 raise self._db_error("23503")
             self.rowcount = int(state.plan_accounts.pop(item_id, None) is not None)
+            if self.rowcount:
+                self.connection.successful_mutations.append(sql)
             return
 
         if sql.startswith("DELETE FROM bravo_shadow.financeiro"):
             self.rowcount = int(state.financial_titles.pop(params[0], None) is not None)
+            if self.rowcount:
+                self.connection.successful_mutations.append(sql)
             return
 
         raise AssertionError(f"SQL não previsto no teste: {sql}")
@@ -152,6 +160,7 @@ class FakeConnection:
     def __init__(self, state):
         self.state = state
         self.statements = []
+        self.successful_mutations = []
         self.commits = 0
         self.rollbacks = 0
         self.closed = 0
@@ -281,10 +290,14 @@ def test_postgres_routes_create_read_update_and_enforce_references(postgres_api)
         "DELETE FROM bravo_shadow.financeiro",
     )
     mutation_connections = [
-        connection
-        for connection in connections
-        if any(sql.lstrip().startswith(mutation_prefixes) for sql, _params in connection.statements)
+        connection for connection in connections if connection.successful_mutations
     ]
+    assert len(mutation_connections) == 6
+    assert all(
+        sql.lstrip().startswith(mutation_prefixes)
+        for connection in mutation_connections
+        for sql in connection.successful_mutations
+    )
     assert mutation_connections
     for connection in mutation_connections:
         assert any(
