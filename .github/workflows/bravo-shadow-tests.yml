@@ -176,9 +176,6 @@ jobs:
                       migration.read_text(encoding="utf-8"), prepare=False
                   )
 
-              runtime_proposal = root / "docs" / "sql-roles-runtime-proposta-nao-executar.sql"
-              print(f"Aplicando proposta somente no PostgreSQL efêmero: {runtime_proposal.name}")
-              connection.execute(runtime_proposal.read_text(encoding="utf-8"), prepare=False)
 
               audit = root / "scripts" / "validar-catalogo-local.sql"
               print(f"Auditando catálogo: {audit.name}")
@@ -187,11 +184,6 @@ jobs:
           print("Sete migrations aplicadas e auditoria do catálogo concluída.")
           PY
 
-
-      - name: Homologar privilégios efetivos, RLS e bloqueios
-        env:
-          BRAVO_SHADOW_TEST_DATABASE_URL: postgresql://bravo_test:bravo_test@127.0.0.1:5432/bravo_shadow_test
-        run: python ../scripts/homologar-roles-runtime-postgres.py
 
       - name: Executar inspeção SQL somente leitura no PostgreSQL descartável
         env:
@@ -212,6 +204,29 @@ jobs:
               connection.execute(sql, prepare=False)
           print("Inspeção de catálogo concluída em PostgreSQL descartável; somente leitura.")
           PY
+
+      - name: Aplicar proposta de role somente no PostgreSQL efêmero
+        env:
+          BRAVO_SHADOW_TEST_DATABASE_URL: postgresql://bravo_test:bravo_test@127.0.0.1:5432/bravo_shadow_test
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          import psycopg
+
+          proposal = Path("../docs/sql-roles-runtime-proposta-nao-executar.sql")
+          with psycopg.connect(
+              os.environ["BRAVO_SHADOW_TEST_DATABASE_URL"],
+              autocommit=True,
+          ) as connection:
+              connection.execute(proposal.read_text(encoding="utf-8"), prepare=False)
+          print("Proposta aplicada exclusivamente no PostgreSQL CI efêmero.")
+          PY
+
+      - name: Homologar privilégios efetivos, RLS e bloqueios
+        env:
+          BRAVO_SHADOW_TEST_DATABASE_URL: postgresql://bravo_test:bravo_test@127.0.0.1:5432/bravo_shadow_test
+        run: python ../scripts/homologar-roles-runtime-postgres.py
 
       - name: Executar integrações PostgreSQL
         env:
