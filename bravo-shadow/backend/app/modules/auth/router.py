@@ -68,6 +68,32 @@ def rehearse_master_review(
     return {"simulation": True, "batch": "tyflex-homologacao", "records": 167}
 
 
+@router.get("/master/review-draft")
+def current_master_review_draft(
+    request: Request,
+    principal: AuthenticatedPrincipal = Depends(require_capability_dependency("configuracoes:update")),
+) -> dict[str, object]:
+    """Return only the pending review summary for the verified Master."""
+    if (
+        os.getenv("BRAVO_MASTER_PREVIEW_CHECK") != "true"
+        or request.app.state.storage_backend != "postgres"
+    ):
+        raise HTTPException(404, "Consulta indisponível.")
+    digest = hashlib.sha256(principal.subject.encode("utf-8")).hexdigest()
+    try:
+        with create_postgres_connection_factory()() as connection:
+            row = connection.execute(
+                "SELECT bravo_shadow.preview_tyflex_review_metadata(%s)", (digest,)
+            ).fetchone()
+    except (PostgresError, RuntimeError, ValueError):
+        logger.warning("Consulta da minuta Tyflex indisponível.")
+        raise HTTPException(503, "Consulta da minuta indisponível.") from None
+    if row is None or row[0] is None:
+        raise HTTPException(403, "A minuta está disponível apenas para o Master vinculado.")
+    draft = row[0]
+    return {key: draft[key] for key in ("destination", "counts", "manifest_sha256")}
+
+
 @router.get("/config.js", response_class=Response)
 async def public_auth_config(request: Request) -> Response:
     """Entrega configuração pública mínima por script same-origin; nunca expõe segredos."""

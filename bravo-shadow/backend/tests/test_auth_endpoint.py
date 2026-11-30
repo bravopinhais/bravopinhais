@@ -241,3 +241,41 @@ def test_master_approval_rehearsal_requires_the_linked_google_identity(monkeypat
         assert response.json() == {
             "simulation": True, "batch": "tyflex-homologacao", "records": 167,
         }
+
+
+
+def test_review_draft_uses_only_verified_subject_and_limits_response(monkeypatch):
+    import hashlib
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    from app.modules.auth import router as auth_router_module
+
+    application = create_app(storage_backend="memory")
+    application.state.google_token_verifier = lambda token: {
+        "sub": token, "email": "admin@example.com", "email_verified": True,
+    }
+    application.state.services.usuarios.create(
+        UsuarioInput(email="admin@example.com", nome="Master fictício",
+                     cargo="Gestor", perfil="Admin")
+    )
+    application.state.storage_backend = "postgres"
+    expected = {"destination": "tyflex-ficticio", "counts": {"moradores": 128},
+                "manifest_sha256": "a" * 64}
+
+    def execute(sql, params):
+        assert sql == "SELECT bravo_shadow.preview_tyflex_review_metadata(%s)"
+        digest = hashlib.sha256(b"master-ficticio").hexdigest()
+        value = {**expected, "private_field": "omit"} if params == (digest,) else None
+        return SimpleNamespace(fetchone=lambda: (value,))
+
+    monkeypatch.setenv("BRAVO_MASTER_PREVIEW_CHECK", "true")
+    monkeypatch.setattr(auth_router_module, "create_postgres_connection_factory",
+                        lambda: lambda: nullcontext(SimpleNamespace(execute=execute)))
+    url = "/api/v1/auth/master/review-draft"
+    with TestClient(application) as client:
+        assert client.get(url).status_code == 401
+        assert client.get(url + "?subject=master-ficticio",
+                          headers={"Authorization": "Bearer outro-admin"}).status_code == 403
+        response = client.get(url, headers={"Authorization": "Bearer master-ficticio"})
+        assert response.status_code == 200
+        assert response.json() == expected
