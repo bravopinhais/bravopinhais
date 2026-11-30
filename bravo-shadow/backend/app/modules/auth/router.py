@@ -5,6 +5,7 @@ import os
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from psycopg import Error as PostgresError
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.authentication import get_current_principal
 from app.core.authorization import (
@@ -92,6 +93,38 @@ def current_master_review_draft(
         raise HTTPException(403, "A minuta está disponível apenas para o Master vinculado.")
     draft = row[0]
     return {key: draft[key] for key in ("destination", "counts", "manifest_sha256")}
+
+
+class MasterManifestReview(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    manifest_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+@router.post("/master/review-draft")
+def record_master_manifest_review(
+    request: Request,
+    review: MasterManifestReview,
+    principal: AuthenticatedPrincipal = Depends(require_capability_dependency("configuracoes:update")),
+) -> dict[str, object]:
+    """Record the Master review of one specific manifest, without applying it."""
+    if (
+        os.getenv("BRAVO_MASTER_PREVIEW_CHECK") != "true"
+        or request.app.state.storage_backend != "postgres"
+    ):
+        raise HTTPException(404, "Registro de revisão indisponível.")
+    digest = hashlib.sha256(principal.subject.encode("utf-8")).hexdigest()
+    try:
+        with create_postgres_connection_factory()() as connection:
+            row = connection.execute(
+                "SELECT bravo_shadow.preview_record_tyflex_manifest_review(%s, %s)",
+                (digest, review.manifest_sha256),
+            ).fetchone()
+    except (PostgresError, RuntimeError, ValueError):
+        logger.warning("Registro da revisão Tyflex indisponível.")
+        raise HTTPException(503, "Registro de revisão indisponível.") from None
+    if row is None or row[0] is not True:
+        raise HTTPException(403, "O Master precisa consultar o manifesto pendente antes de confirmar.")
+    return {"recorded": True, "manifest_sha256": review.manifest_sha256}
 
 
 @router.get("/config.js", response_class=Response)

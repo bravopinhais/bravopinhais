@@ -279,3 +279,43 @@ def test_review_draft_uses_only_verified_subject_and_limits_response(monkeypatch
         response = client.get(url, headers={"Authorization": "Bearer master-ficticio"})
         assert response.status_code == 200
         assert response.json() == expected
+
+
+
+def test_manifest_review_registers_only_linked_master_and_exact_hash(monkeypatch):
+    import hashlib
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    from app.modules.auth import router as auth_router_module
+
+    application = create_app(storage_backend="memory")
+    application.state.google_token_verifier = lambda token: {
+        "sub": token, "email": "admin@example.com", "email_verified": True,
+    }
+    application.state.services.usuarios.create(
+        UsuarioInput(email="admin@example.com", nome="Master fictício", cargo="Gestor", perfil="Admin")
+    )
+    application.state.storage_backend = "postgres"
+    expected_hash = "a" * 64
+    expected_digest = hashlib.sha256(b"master-ficticio").hexdigest()
+
+    def execute(sql, params):
+        assert sql == "SELECT bravo_shadow.preview_record_tyflex_manifest_review(%s, %s)"
+        return SimpleNamespace(fetchone=lambda: (params == (expected_digest, expected_hash),))
+
+    monkeypatch.setenv("BRAVO_MASTER_PREVIEW_CHECK", "true")
+    monkeypatch.setattr(auth_router_module, "create_postgres_connection_factory",
+                        lambda: lambda: nullcontext(SimpleNamespace(execute=execute)))
+    url = "/api/v1/auth/master/review-draft"
+    master = {"Authorization": "Bearer master-ficticio"}
+    other = {"Authorization": "Bearer outro-admin"}
+    payload = {"manifest_sha256": expected_hash}
+    with TestClient(application) as client:
+        assert client.post(url, json=payload).status_code == 401
+        assert client.post(url, headers=other, json=payload).status_code == 403
+        assert client.post(url, headers=master, json={"manifest_sha256": "b" * 64}).status_code == 403
+        assert client.post(url, headers=master, json={"manifest_sha256": "invalid"}).status_code == 422
+        assert client.post(url, headers=master, json={**payload, "approve_import": True}).status_code == 422
+        response = client.post(url, headers=master, json=payload)
+        assert response.status_code == 200
+        assert response.json() == {"recorded": True, "manifest_sha256": expected_hash}

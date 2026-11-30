@@ -1904,6 +1904,9 @@ function configuracoesView(){
    <p class="api-status ok">Identidade Master confirmada</p>
    <button type="button" class="action-btn" id="shadow-review-draft">Consultar manifesto do Tyflex</button>
    <p id="shadow-review-draft-status" class="api-status" role="status" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere"></p>
+   <button type="button" class="action-btn" id="shadow-record-review" disabled>Confirmar revisão do manifesto</button>
+   <p class="form-hint">A confirmação registra sua revisão. A importação é uma etapa separada.</p>
+   <p id="shadow-record-review-status" class="api-status" role="status" aria-live="polite"></p>
    <button type="button" class="action-btn" id="shadow-rehearse-approval">Simular aprovação do lote fictício</button>
    <p class="form-hint">O ensaio usa 167 cadastros fictícios. A seleção de arquivo abaixo é independente.</p>
    <p id="shadow-rehearsal-status" class="api-status" role="status" aria-live="polite"></p>
@@ -1915,6 +1918,28 @@ function configuracoesView(){
   </section>`);
   bravoBindImportPreview();
   const reviewDraft = document.getElementById("shadow-review-draft");
+  const recordReview = document.getElementById("shadow-record-review");
+  let reviewedHash = "";
+  if(recordReview){
+   const recordStatus = document.getElementById("shadow-record-review-status");
+   recordReview.addEventListener("click", async ()=>{
+    if(!reviewedHash || !configuracoesApiClient) return;
+    const hash = reviewedHash;
+    recordReview.disabled = true;
+    reviewDraft.disabled = true;
+    recordStatus.textContent = "Registrando revisão…";
+    try{
+     const result = await configuracoesApiClient.post("/api/v1/auth/master/review-draft", {manifest_sha256:hash});
+     if(result?.recorded !== true || result.manifest_sha256 !== hash) throw new Error("A API não confirmou esta versão do manifesto.");
+     recordStatus.textContent = "Revisão registrada. Nenhuma importação iniciada.";
+     recordStatus.className = "api-status ok";
+    }catch(error){
+     recordStatus.textContent = error.message || "Falha ao registrar revisão.";
+     recordStatus.className = "api-status err";
+     recordReview.disabled = false;
+    }finally{reviewDraft.disabled = false;}
+   });
+  }
   reviewDraft?.addEventListener("click", async ()=>{
    const status = document.getElementById("shadow-review-draft-status");
    if(!configuracoesApiClient){
@@ -1922,12 +1947,18 @@ function configuracoesView(){
     return;
    }
    reviewDraft.disabled = true;
+   reviewedHash = "";
+   recordReview.disabled = true;
+   document.getElementById("shadow-record-review-status").textContent = "";
    status.textContent = "Consultando manifesto…";
    try{
     const draft = await configuracoesApiClient.get("/api/v1/auth/master/review-draft");
+    if(!/^[0-9a-f]{64}$/.test(draft.manifest_sha256)) throw new Error("Hash do manifesto inválido.");
     const counts = Object.entries(draft.counts).map(([name, count])=>name.replaceAll("_"," ")+": "+count);
     status.textContent = ["Destino: Bravo Shadow Tyflex ("+draft.destination+")",
       counts.join(" · "), "SHA-256 do manifesto: "+draft.manifest_sha256].join("\n");
+    reviewedHash = draft.manifest_sha256;
+    recordReview.disabled = false;
     status.className = "api-status ok";
    }catch(error){
     status.textContent = error.message || "Falha ao consultar manifesto.";
