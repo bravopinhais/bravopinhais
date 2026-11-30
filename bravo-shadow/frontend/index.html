@@ -51,7 +51,7 @@
   <div class="login-foot">BRAVO SHADOW · AMBIENTE DE HOMOLOGAÇÃO ISOLADO</div>
  </div>
 </section>
-\n<div class="app" id="bravo-app-shell" hidden>
+<div class="app" id="bravo-app-shell" hidden>
 <aside class="sidebar" aria-label="Navegação principal">
   <div class="brand"><div class="brand-mark">B</div><div><strong>BRAVO</strong><small>SHADOW · EVOLUÇÃO</small></div></div>
   <div class="nav-label">Workspace</div>
@@ -2143,7 +2143,7 @@ window.addEventListener("bravo:session-ready",event=>{const api=event.detail?.ap
 window.addEventListener("bravo:session-ended",()=>{documentosApiClient=null;documentosRequestSequence++;documentosCategorySequence++;documentosDownloadSequence++;documentosRequestController?.abort();documentosCategoryController?.abort();documentosDownloadController?.abort();documentosRequestController=null;documentosCategoryController=null;documentosDownloadController=null;documentosItems=[];documentosCategories=[];documentosEditingId=null;documentosEditingCategoryId=null;documentosEditingFolder="Geral";documentosCategoryTouched=false;if(moduloAtual==="documentos")documentosView();});
 function documentosView(){
  const view=document.getElementById("view");
- view.innerHTML=\`<section class="panel">
+ view.innerHTML=`<section class="panel">
   <div class="api-toolbar"><div><strong style="font-size:13px">Gestão de documentos</strong><div class="api-status" id="documentos-status" role="status" aria-live="polite">Aguardando sessão Google e API Shadow</div></div><span class="tag">Gzip · limite 5 MiB</span></div>
   <div class="notice" style="margin:16px 0 18px"><div class="notice-icon">▧</div><div><strong>Arquivos organizados por pasta</strong><p>O conteúdo Gzip é enviado somente após validação local de tamanho/formato e validação novamente no backend. A listagem transfere metadados; o conteúdo só é consultado ao baixar.</p></div></div>
   <div class="section-head"><h2>Inserir ou substituir documento</h2><span>Cadastro documental</span></div>
@@ -2157,7 +2157,7 @@ function documentosView(){
   <div class="api-toolbar"><input id="documentos-search" type="search" placeholder="Buscar por título, pasta ou nome do arquivo" aria-label="Buscar documentos" disabled><select id="documentos-filter-folder" aria-label="Filtrar por pasta" disabled><option value="">Todas as pastas</option></select></div>
   <div class="table-wrap"><table><thead><tr><th>Pasta</th><th>Título</th><th>Arquivo original</th><th>Formato</th><th>Ações</th></tr></thead><tbody id="documentos-rows"><tr><td colspan="5" class="empty-state">A lista será carregada após a conexão segura com a API.</td></tr></tbody></table></div>
   <div class="notice" style="margin-top:16px"><div class="notice-icon">ⓘ</div><div><strong>Limites preservados nesta etapa</strong><p>O arquivo continua armazenado como Gzip/Base64 no banco; não há armazenamento externo, URL assinada, pré-visualização ou recuperação de órfãos. Exclusão física não é oferecida na interface. O download é entregue como anexo genérico, sem execução/visualização no navegador.</p></div></div>
- </section>\`;
+ </section>`;
  document.getElementById("documentos-form")?.addEventListener("submit",documentosSubmit);
  document.getElementById("documentos-form")?.addEventListener("reset",()=>{documentosEditingId=null;documentosEditingCategoryId=null;documentosEditingFolder="Geral";documentosCategoryTouched=false;setTimeout(()=>{const button=document.getElementById("documentos-save");if(button)button.textContent="Salvar documento";},0);});
  document.getElementById("documentos-search")?.addEventListener("input",documentosRenderRows);
