@@ -1829,6 +1829,58 @@ window.addEventListener("bravo:session-ended",()=>{
  configuracoesApiClient=null;configuracoesSequence++;configuracoesController?.abort();configuracoesController=null;configuracoesItems=[];configuracoesSaving.clear();
  if(moduloAtual==="configuracoes")configuracoesView();
 });
+const BRAVO_IMPORT_COUNTS = Object.freeze({
+ categorias:4, conselheiros:6, contas_bancarias:1, estoque:14,
+ moradores:128, motivos_acerto:4, plano_contas:5, usuarios:5
+});
+function bravoValidateImportPreview(data){
+ if(!data || typeof data!=="object" || Array.isArray(data)){
+  throw new Error("O JSON deve conter um objeto com os oito módulos do lote.");
+ }
+ if(Object.keys(data).some(key=>!Object.hasOwn(BRAVO_IMPORT_COUNTS,key))){
+  throw new Error("O arquivo contém módulos fora do lote da fase 1.");
+ }
+ return Object.entries(BRAVO_IMPORT_COUNTS).map(([module,expected])=>{
+  const records=Object.hasOwn(data,module)?data[module]:null;
+  if(!Array.isArray(records)||records.length!==expected){
+   throw new Error("Contagem incorreta no módulo "+module+". Esperado: "+expected+".");
+  }
+  const ids=new Set();
+  for(const record of records){
+   if(!record||typeof record!=="object"||Array.isArray(record)||
+      typeof record.id!=="string"||!record.id.trim()){
+    throw new Error("Cadastro sem identificador válido no módulo "+module+".");
+   }
+   const id=record.id.trim();
+   if(ids.has(id))throw new Error("Identificador duplicado no módulo "+module+".");
+   ids.add(id);
+  }
+  return module+": "+expected;
+ });
+}
+function bravoBindImportPreview(){
+ const input=document.getElementById("shadow-import-file");
+ const status=document.getElementById("shadow-import-status");
+ input.addEventListener("change",async()=>{
+  const file=input.files?.[0];
+  input.value="";
+  if(!file||!configuracoesCan("update"))return;
+  input.disabled=true;
+  status.textContent="Validando o arquivo…";
+  try{
+   if(file.size>50*1024*1024)throw new Error("O arquivo excede 50 MB.");
+   let data;
+   try{data=JSON.parse((await file.text()).replace(/^\\uFEFF/,""));}
+   catch{throw new Error("O arquivo não contém um JSON válido.");}
+   if(configuracoesCan("update")){
+    const counts=bravoValidateImportPreview(data);
+    status.textContent="Prévia válida: 167 cadastros. "+counts.join(" · ")+".";
+   }
+  }catch(error){
+   if(configuracoesCan("update"))status.textContent=error.message;
+  }finally{input.disabled=false;}
+ });
+}
 function configuracoesView(){
  const view=document.getElementById("view");
  view.innerHTML=`<section class="panel">
@@ -1845,6 +1897,16 @@ function configuracoesView(){
   <li>O estado depende da tabela module_settings no PostgreSQL Shadow; nenhum SQL ou migration é aplicado por esta tela.</li>
   <li>O ambiente em memória pode permitir consulta, mas não possui persistência administrativa auditada para alterações.</li>
  </ul></section>`;
+ if(configuracoesCan("update")){
+  view.insertAdjacentHTML("beforeend",`<section class="panel" style="margin-top:16px">
+   <div class="section-head"><h2>Prévia da importação JSON</h2></div>
+   <p class="form-hint">Selecione o JSON da fase 1. A conferência ocorre neste navegador e não grava cadastros.</p>
+   <div class="field"><label for="shadow-import-file">Arquivo JSON do lote</label>
+   <input id="shadow-import-file" type="file" accept=".json,application/json"></div>
+   <p id="shadow-import-status" role="status" aria-live="polite">Aguardando arquivo.</p>
+  </section>`);
+  bravoBindImportPreview();
+ }
  document.getElementById("config-refresh")?.addEventListener("click",()=>{if(configuracoesApiClient)void configuracoesLoad(configuracoesApiClient);});
  configuracoesApplyPermissions();configuracoesRenderRows();
  if(configuracoesApiClient)void configuracoesLoad(configuracoesApiClient);
