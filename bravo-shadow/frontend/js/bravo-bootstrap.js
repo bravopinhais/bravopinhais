@@ -84,20 +84,6 @@ if (root) {
             detail: { api: apiClient, user: session.user },
           }));
           root.replaceChildren();
-          const identity = document.createElement("span");
-          identity.className = "api-status ok";
-          identity.textContent = `${session.user.email} · ${session.user.profile}`;
-          const signOut = document.createElement("button");
-          signOut.type = "button";
-          signOut.className = "action-btn";
-          signOut.textContent = "Sair";
-          signOut.addEventListener("click", () => {
-            apiClient = null;
-            session.signOut();
-            window.dispatchEvent(new CustomEvent("bravo:session-ended"));
-            renderSignedOut("Sessão encerrada.");
-          });
-          root.append(identity, signOut);
         },
         onError(error) {
           apiClient = null;

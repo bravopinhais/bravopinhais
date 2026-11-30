@@ -194,7 +194,7 @@ export async function initializeGoogleSession({
 
   googleId.renderButton(buttonElement, {
     type: "standard",
-    theme: "outline",
+    theme: "filled_black",
     size: "large",
     text: "signin_with",
     shape: "rectangular",
