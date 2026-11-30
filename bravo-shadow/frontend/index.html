@@ -1900,13 +1900,40 @@ function configuracoesView(){
  if(configuracoesCan("update")){
   view.insertAdjacentHTML("beforeend",`<section class="panel" style="margin-top:16px">
    <div class="section-head"><h2>Prévia da importação JSON</h2></div>
-   ${bravoCurrentUser?.isMaster === true ? '<p class="api-status ok">Identidade Master confirmada</p>' : ""}
+   ${bravoCurrentUser?.isMaster === true ? `
+   <p class="api-status ok">Identidade Master confirmada</p>
+   <button type="button" class="action-btn" id="shadow-rehearse-approval">Simular aprovação do lote fictício</button>
+   <p class="form-hint">O ensaio usa 167 cadastros fictícios. A seleção de arquivo abaixo é independente.</p>
+   <p id="shadow-rehearsal-status" class="api-status" role="status" aria-live="polite"></p>
+   ` : ""}
    <p class="form-hint">Selecione o JSON da fase 1. A conferência ocorre neste navegador e não grava cadastros.</p>
    <div class="field"><label for="shadow-import-file">Arquivo JSON do lote</label>
    <input id="shadow-import-file" type="file" accept=".json,application/json"></div>
    <p id="shadow-import-status" role="status" aria-live="polite">Aguardando arquivo.</p>
   </section>`);
   bravoBindImportPreview();
+  const rehearsal = document.getElementById("shadow-rehearse-approval");
+  rehearsal?.addEventListener("click", async ()=>{
+   const status = document.getElementById("shadow-rehearsal-status");
+   if(!configuracoesApiClient){
+    status.textContent = "Sessão indisponível. Entre novamente com o Google.";
+    return;
+   }
+   rehearsal.disabled = true;
+   status.textContent = "Conferindo a sessão do Master…";
+   try{
+    const result = await configuracoesApiClient.post("/api/v1/auth/master/review-rehearsal", {});
+    if(result?.simulation !== true || result.batch !== "tyflex-homologacao" || result.records !== 167){
+     throw new Error("Resposta inesperada da simulação.");
+    }
+    status.textContent = "Simulação aprovada: 167 cadastros fictícios. Nenhuma aprovação gravada.";
+    status.className = "api-status ok";
+   }catch(error){
+    status.textContent = error.message || "Falha na simulação.";
+    status.className = "api-status err";
+   }finally{rehearsal.disabled = false;}
+  });
+
  }
  document.getElementById("config-refresh")?.addEventListener("click",()=>{if(configuracoesApiClient)void configuracoesLoad(configuracoesApiClient);});
  configuracoesApplyPermissions();configuracoesRenderRows();

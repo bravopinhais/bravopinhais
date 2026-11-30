@@ -211,3 +211,33 @@ def test_preview_master_uses_verified_subject_and_stays_off_by_default(monkeypat
         monkeypatch.setenv("BRAVO_MASTER_PREVIEW_CHECK", "true")
         assert client.get("/api/v1/auth/me?subject=arbitrary", headers=headers).json()["is_master"]
         assert checks == ["google-master"]
+
+
+
+def test_master_approval_rehearsal_requires_the_linked_google_identity(monkeypatch):
+    from app.modules.auth import router as auth_router_module
+
+    application = create_app(storage_backend="memory")
+    application.state.google_token_verifier = lambda token: {
+        "sub": token, "email": "admin@example.com", "email_verified": True,
+    }
+    application.state.services.usuarios.create(
+        UsuarioInput(email="admin@example.com", nome="Master fictício",
+                     cargo="Gestor", perfil="Admin")
+    )
+    application.state.storage_backend = "postgres"
+    monkeypatch.setattr(auth_router_module, "_preview_is_master", lambda subject: subject == "master-ficticio")
+    url = "/api/v1/auth/master/review-rehearsal"
+    master = {"Authorization": "Bearer master-ficticio"}
+    other = {"Authorization": "Bearer outro-admin"}
+    with TestClient(application) as client:
+        monkeypatch.delenv("BRAVO_MASTER_PREVIEW_CHECK", raising=False)
+        assert client.post(url, headers=master).status_code == 404
+        monkeypatch.setenv("BRAVO_MASTER_PREVIEW_CHECK", "true")
+        assert client.post(url).status_code == 401
+        assert client.post(url, headers=other, json={"subject": "master-ficticio"}).status_code == 403
+        response = client.post(url, headers=master, json={"records": 1})
+        assert response.status_code == 200
+        assert response.json() == {
+            "simulation": True, "batch": "tyflex-homologacao", "records": 167,
+        }

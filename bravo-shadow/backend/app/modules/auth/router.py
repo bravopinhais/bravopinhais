@@ -3,11 +3,13 @@ import json
 import logging
 import os
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from psycopg import Error as PostgresError
 
 from app.core.authentication import get_current_principal
-from app.core.authorization import AuthenticatedPrincipal, capabilities_for
+from app.core.authorization import (
+    AuthenticatedPrincipal, capabilities_for, require_capability_dependency,
+)
 from app.core.postgres_connection import create_postgres_connection_factory
 
 router = APIRouter(prefix="/api/v1/auth", tags=["Autenticação"])
@@ -48,6 +50,22 @@ def current_user(
         data["is_master"] = principal.profile == "Admin" and _preview_is_master(principal.subject)
     return data
 
+
+
+@router.post("/master/review-rehearsal")
+def rehearse_master_review(
+    request: Request,
+    principal: AuthenticatedPrincipal = Depends(require_capability_dependency("configuracoes:update")),
+) -> dict[str, object]:
+    """Check the live Master session against a fixed synthetic rehearsal."""
+    if (
+        os.getenv("BRAVO_MASTER_PREVIEW_CHECK") != "true"
+        or request.app.state.storage_backend != "postgres"
+    ):
+        raise HTTPException(404, "Simulação indisponível.")
+    if principal.profile != "Admin" or not _preview_is_master(principal.subject):
+        raise HTTPException(403, "Apenas o Master vinculado pode simular a aprovação.")
+    return {"simulation": True, "batch": "tyflex-homologacao", "records": 167}
 
 
 @router.get("/config.js", response_class=Response)
