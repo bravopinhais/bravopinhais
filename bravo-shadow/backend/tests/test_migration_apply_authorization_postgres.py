@@ -20,6 +20,8 @@ class Cursor:
             self.row = self.connection.execution
         elif "FROM bravo_shadow.migration_apply_approvals" in sql:
             self.row = self.connection.approval
+        elif "FROM bravo_shadow.google_identities" in sql:
+            self.row = self.connection.master
         else:
             raise AssertionError("unexpected SQL")
 
@@ -36,6 +38,7 @@ class Connection:
     def __init__(self):
         self.calls = []
         self.closed_cursors = 0
+        self.master = ("google-sub-reviewer",)
         self.batch = ("batch-1", H, "local_disposable", "approved", "apply", "legacy", H)
         self.execution = (
             "exec-1", "batch-1", H, P, "local_disposable",
@@ -51,10 +54,11 @@ class Connection:
         return Cursor(self)
 
 
-def load(connection):
+def load(connection, **settings):
     return load_locked_apply_authorization(
         connection, batch_id="batch-1", execution_id="exec-1",
         manifest_sha256=H, plan_sha256=P, source_system="legacy",
+        **settings,
     )
 
 
@@ -117,3 +121,21 @@ def test_no_connection_is_opened_or_required_by_importing_module():
     )
     assert result.authorized is False
     assert result.issues == ("transaction_connection_required",)
+
+
+
+def test_master_review_uses_link_loaded_under_lock():
+    connection = Connection()
+    settings = dict(master_user_id="master-designated",
+                    trusted_requester_subject="google-sub-requester")
+    assert load(connection, **settings).authorized
+    sql, params = connection.calls[-1]
+    assert "FOR SHARE OF u, g" in sql
+    assert params == ("master-designated",)
+    connection.master = ("different-admin",)
+    assert load(connection, **settings).issues == ("linked_master_reviewer_mismatch",)
+    connection.master = None
+    assert load(connection, **settings).issues == ("linked_master_required",)
+    assert load(connection, master_user_id="master-designated").issues == (
+        "master_review_settings_incomplete",
+    )

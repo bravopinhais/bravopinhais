@@ -320,6 +320,8 @@ def apply_batch_with_persisted_approval(
     principal: AuthenticatedPrincipal,
     *,
     request_id: str | None = None,
+    master_user_id: str | None = None,
+    trusted_requester_subject: str | None = None,
 ) -> tuple[MigrationApplyResult, ...]:
     """Apply a complete approved batch in one PostgreSQL transaction.
 
@@ -399,6 +401,8 @@ def apply_batch_with_persisted_approval(
                 manifest_sha256=first.manifest_sha256,
                 plan_sha256=first.plan_sha256,
                 source_system=first.source_system,
+                master_user_id=master_user_id,
+                trusted_requester_subject=trusted_requester_subject,
             )
             if not persisted.authorized:
                 raise MigrationApplyBlocked(

@@ -5,6 +5,7 @@ from app.core.migration_apply_authorization import (
     MigrationApplyApproval,
     MigrationExecution,
     verify_apply_authorization,
+    verify_master_review,
 )
 
 H = "a" * 64
@@ -69,3 +70,31 @@ def test_wrong_expected_execution_identity_is_rejected():
         expected_plan_sha256=P,
     )
     assert "expected_execution_mismatch" in result.issues
+
+
+def test_master_review_uses_trusted_requester_and_linked_master():
+    execution, approval = records()
+    settings = dict(
+        expected_batch_id="batch-1",
+        expected_execution_id="exec-1",
+        expected_manifest_sha256=H,
+        expected_plan_sha256=P,
+        trusted_requester_subject="google-sub-requester",
+        linked_master_subject="google-sub-reviewer",
+    )
+    assert verify_master_review(execution, approval, **settings).authorized
+    other_requester = replace(execution, requested_by_subject="other-requester")
+    assert verify_master_review(other_requester, approval, **settings).issues == (
+        "technical_requester_mismatch",
+    )
+    other_admin = replace(approval, reviewer_subject="other-admin")
+    assert verify_master_review(execution, other_admin, **settings).issues == (
+        "linked_master_reviewer_mismatch",
+    )
+    assert not verify_master_review(
+        execution, approval, **(settings | {"linked_master_subject": ""}),
+    ).authorized
+    hosted_execution = replace(execution, environment="hosted_tyflex")
+    assert verify_master_review(hosted_execution, approval, **settings).issues == (
+        "apply_environment_not_allowed",
+    )

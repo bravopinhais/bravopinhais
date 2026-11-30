@@ -122,3 +122,44 @@ def verify_apply_authorization(
         issues.append("approval_timestamp_invalid")
 
     return ApplyAuthorizationResult(not issues, tuple(issues))
+
+
+def verify_master_review(
+    execution: MigrationExecution,
+    approval: MigrationApplyApproval,
+    *,
+    expected_batch_id: str,
+    expected_execution_id: str,
+    expected_manifest_sha256: str,
+    expected_plan_sha256: str,
+    trusted_requester_subject: str,
+    linked_master_subject: str,
+) -> ApplyAuthorizationResult:
+    """Verify the exact plan and pinned actors in a local rehearsal.
+
+    The trusted subjects must come from server configuration and the verified
+    Master binding. This verifier does not accept hosted execution.
+    """
+    result = verify_apply_authorization(
+        execution,
+        approval,
+        expected_batch_id=expected_batch_id,
+        expected_execution_id=expected_execution_id,
+        expected_manifest_sha256=expected_manifest_sha256,
+        expected_plan_sha256=expected_plan_sha256,
+    )
+    if not result.authorized:
+        return result
+
+    issues = []
+    if (
+        not _nonempty(trusted_requester_subject)
+        or execution.requested_by_subject != trusted_requester_subject
+    ):
+        issues.append("technical_requester_mismatch")
+    if (
+        not _nonempty(linked_master_subject)
+        or approval.reviewer_subject != linked_master_subject
+    ):
+        issues.append("linked_master_reviewer_mismatch")
+    return ApplyAuthorizationResult(not issues, tuple(issues))

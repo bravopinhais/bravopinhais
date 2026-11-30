@@ -15,6 +15,7 @@ from app.core.migration_apply_authorization import (
     MigrationApplyApproval,
     MigrationExecution,
     verify_apply_authorization,
+    verify_master_review,
 )
 
 
@@ -55,6 +56,8 @@ def load_locked_apply_authorization(
     manifest_sha256: str,
     plan_sha256: str,
     source_system: str,
+    master_user_id: str | None = None,
+    trusted_requester_subject: str | None = None,
 ) -> LockedApplyAuthorization:
     """Lock and validate batch -> execution -> approval in a fixed lock order.
 
@@ -69,6 +72,12 @@ def load_locked_apply_authorization(
     for value in (batch_id, execution_id, manifest_sha256, plan_sha256, source_system):
         if not isinstance(value, str) or not value.strip():
             return LockedApplyAuthorization(False, ("expected_identity_required",))
+
+    require_master_review = master_user_id is not None or trusted_requester_subject is not None
+    if require_master_review and (
+        _stored_text(master_user_id) is None or _stored_text(trusted_requester_subject) is None
+    ):
+        return LockedApplyAuthorization(False, ("master_review_settings_incomplete",))
 
     batch = _fetchone(
         connection,
@@ -163,12 +172,34 @@ def load_locked_apply_authorization(
     if execution.environment != environment_db:
         return LockedApplyAuthorization(False, ("execution_batch_environment_mismatch",))
 
-    result: ApplyAuthorizationResult = verify_apply_authorization(
-        execution,
-        approval,
+    expected = dict(
         expected_batch_id=batch_id,
         expected_execution_id=execution_id,
         expected_manifest_sha256=manifest_sha256,
         expected_plan_sha256=plan_sha256,
     )
+    result: ApplyAuthorizationResult
+    if require_master_review:
+        master = _fetchone(
+            connection,
+            """
+            SELECT g.subject
+            FROM bravo_shadow.google_identities g
+            JOIN bravo_shadow.usuarios u ON u.id = g.user_id
+            WHERE u.id = %s AND u.perfil = 'Admin' AND u.status = 'Ativo'
+              AND g.issuer = 'https://accounts.google.com'
+              AND lower(btrim(g.verified_email_at_link)) = lower(btrim(u.email))
+            FOR SHARE OF u, g
+            """,
+            (master_user_id,),
+        )
+        if not isinstance(master, (tuple, list)) or len(master) != 1 or _stored_text(master[0]) is None:
+            return LockedApplyAuthorization(False, ("linked_master_required",))
+        result = verify_master_review(
+            execution, approval, **expected,
+            trusted_requester_subject=trusted_requester_subject,
+            linked_master_subject=master[0],
+        )
+    else:
+        result = verify_apply_authorization(execution, approval, **expected)
     return LockedApplyAuthorization(result.authorized, result.issues, execution, approval)

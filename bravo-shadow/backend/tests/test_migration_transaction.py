@@ -1,6 +1,10 @@
 """Synthetic transaction-boundary tests; no PostgreSQL connection is used."""
 import pytest
 
+from app.core import migration_transaction
+from app.core.authorization import AuthenticatedPrincipal
+from app.core.migration_apply_authorization_postgres import LockedApplyAuthorization
+
 from app.core.migration_transaction import (
     CommitOutcomeUnknown,
     MigrationApplyAuthorization,
@@ -166,3 +170,27 @@ def test_connection_factory_must_return_complete_dbapi_unit_of_work():
     _, store, command, permit = setup()
     with pytest.raises(TypeError, match="commit, rollback e close"):
         apply_one_record(lambda: object(), store, command, permit)
+
+
+
+def test_batch_master_rejection_rolls_back_before_business_writes(monkeypatch):
+    conn, store, command, _ = setup()
+    monkeypatch.setattr(store, "insert_success_event_authenticated",
+                        lambda *args, **kwargs: pytest.fail("unexpected write"), raising=False)
+
+    def deny(connection, **checks):
+        assert connection is conn
+        assert checks["master_user_id"] == "master-designated"
+        assert checks["trusted_requester_subject"] == "technical-requester"
+        assert checks["plan_sha256"] == PLAN
+        return LockedApplyAuthorization(False, ("linked_master_reviewer_mismatch",))
+
+    monkeypatch.setattr(migration_transaction, "load_locked_apply_authorization", deny)
+    principal = AuthenticatedPrincipal("technical-requester", "test@example.test", "Admin", "Ativo")
+    with pytest.raises(MigrationApplyBlocked, match="linked_master_reviewer_mismatch"):
+        migration_transaction.apply_batch_with_persisted_approval(
+            lambda: conn, store, [command], principal,
+            master_user_id="master-designated", trusted_requester_subject="technical-requester",
+        )
+    assert conn.events == ["rollback", "close"]
+    assert not store.events
