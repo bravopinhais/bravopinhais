@@ -165,6 +165,7 @@ export async function initializeGoogleSession({
       currentUser = Object.freeze({
         email: user.email,
         profile: user.profile,
+        isMaster: user.is_master === true,
         status: user.status,
         capabilities: Object.freeze([...user.capabilities]),
       });

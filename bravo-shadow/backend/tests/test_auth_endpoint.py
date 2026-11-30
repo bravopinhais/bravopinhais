@@ -181,3 +181,33 @@ def test_auth_me_returns_capabilities_from_internal_operator_profile_only():
     assert "usuarios:read" not in body["capabilities"]
     assert "usuarios:create" not in body["capabilities"]
     assert body["capabilities"] == sorted(set(body["capabilities"]))
+
+
+
+def test_preview_master_uses_verified_subject_and_stays_off_by_default(monkeypatch):
+    from app.modules.auth import router as auth_router_module
+
+    monkeypatch.delenv("BRAVO_MASTER_PREVIEW_CHECK", raising=False)
+    application = create_app(storage_backend="memory")
+    application.state.google_token_verifier = lambda token: {
+        "sub": "google-master", "email": "admin@example.com", "email_verified": True,
+    }
+    application.state.services.usuarios.create(
+        UsuarioInput(email="admin@example.com", nome="Master de teste",
+                     cargo="Gestor", perfil="Admin")
+    )
+    application.state.storage_backend = "postgres"
+    checks = []
+
+    def check(subject):
+        checks.append(subject)
+        return subject == "google-master"
+
+    monkeypatch.setattr(auth_router_module, "_preview_is_master", check)
+    with TestClient(application) as client:
+        headers = {"Authorization": "Bearer synthetic"}
+        assert "is_master" not in client.get("/api/v1/auth/me", headers=headers).json()
+        assert not checks
+        monkeypatch.setenv("BRAVO_MASTER_PREVIEW_CHECK", "true")
+        assert client.get("/api/v1/auth/me?subject=arbitrary", headers=headers).json()["is_master"]
+        assert checks == ["google-master"]

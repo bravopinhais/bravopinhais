@@ -1,26 +1,52 @@
+import hashlib
 import json
+import logging
 import os
 
 from fastapi import APIRouter, Depends, Request, Response
+from psycopg import Error as PostgresError
 
 from app.core.authentication import get_current_principal
 from app.core.authorization import AuthenticatedPrincipal, capabilities_for
+from app.core.postgres_connection import create_postgres_connection_factory
 
 router = APIRouter(prefix="/api/v1/auth", tags=["Autenticação"])
+logger = logging.getLogger(__name__)
+
+
+def _preview_is_master(subject: str) -> bool:
+    digest = hashlib.sha256(subject.encode("utf-8")).hexdigest()
+    try:
+        with create_postgres_connection_factory()() as connection:
+            row = connection.execute(
+                "SELECT bravo_shadow.preview_is_master(%s)", (digest,)
+            ).fetchone()
+        return row is not None and row[0] is True
+    except (PostgresError, RuntimeError, ValueError):
+        logger.warning("Consulta de identidade Master indisponível na prévia.")
+        return False
 
 
 @router.get("/me")
-async def current_user(
+def current_user(
+    request: Request,
     principal: AuthenticatedPrincipal = Depends(get_current_principal),
 ) -> dict[str, object]:
     """Retorna somente a identidade já validada e o perfil interno."""
-    return {
+    data: dict[str, object] = {
         "subject": principal.subject,
         "email": principal.email,
         "profile": principal.profile,
         "status": principal.account_status,
         "capabilities": list(capabilities_for(principal)),
     }
+
+    if (
+        os.getenv("BRAVO_MASTER_PREVIEW_CHECK") == "true"
+        and request.app.state.storage_backend == "postgres"
+    ):
+        data["is_master"] = principal.profile == "Admin" and _preview_is_master(principal.subject)
+    return data
 
 
 
