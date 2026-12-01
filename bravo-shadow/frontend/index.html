@@ -1655,11 +1655,60 @@ function financeiroRenderTotals(items){
  }
  const count=document.getElementById("fin-total-count");if(count)count.textContent=financeiroLoaded?String(items.length):"—";
 }
+function financeiroRenderMonthly(items){
+ const target=document.getElementById("fin-monthly-charts");if(!target)return;
+ target.replaceChildren();
+ if(!financeiroLoaded||!financeiroCan("read")){target.textContent="Dados indisponíveis.";return;}
+ const add=(parent,tag,text)=>{const el=document.createElement(tag);el.textContent=text;parent.append(el);return el;};
+ for(const [title,key,eligible] of [
+  ["Valores nominais por competência","competencia",item=>item.situacao!=="Cancelado"],
+  ["Valores efetivamente liquidados por mês","liquidacao",item=>item.situacao==="Liquidado"]
+ ]){
+  const section=document.createElement("section");target.append(section);add(section,"h3",title);
+  const months=new Map();let omitted=0,valid=true;
+  for(const item of items){
+   if(!eligible(item))continue;
+   const date=item[key];
+   if(typeof date!=="string"||!/^\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(date)){omitted++;continue;}
+   const cents=Math.round(item.valor*100);
+   if(!Number.isSafeInteger(cents)||!["Receber","Pagar"].includes(item.tipo)){valid=false;break;}
+   const month=date.slice(0,7),entry=months.get(month)||{Receber:0,Pagar:0};
+   entry[item.tipo]+=cents;
+   if(!Number.isSafeInteger(entry[item.tipo])){valid=false;break;}
+   months.set(month,entry);
+  }
+  if(!valid){add(section,"p","Valores indisponíveis para agregação segura.");continue;}
+  if(omitted)add(section,"p",omitted+" título(s) elegível(is) sem data válida, excluído(s) deste gráfico.");
+  if(!months.size){add(section,"p","Nenhum lançamento com data correspondente aos filtros.");continue;}
+  const all=Array.from(months.entries()).sort(([a],[b])=>a.localeCompare(b));
+  const rows=all.slice(-24);
+  if(all.length>24)add(section,"p","Exibindo os 24 meses mais recentes com registros. Ajuste os filtros para consultar outros períodos.");
+  const max=rows.reduce((m,[,entry])=>Math.max(m,Math.abs(entry.Receber),Math.abs(entry.Pagar)),0);
+  for(const [month,entry] of rows){
+   const group=document.createElement("div");group.style.margin="12px 0";section.append(group);
+   add(group,"strong",month.slice(5,7)+"/"+month.slice(0,4));
+   for(const type of ["Receber","Pagar"]){
+    const row=document.createElement("div");row.className="dash-bar-row";
+    const line=document.createElement("div");line.className="dash-bar-label";
+    add(line,"span",key==="liquidacao"?(type==="Receber"?"Recebido":"Pago"):(type==="Receber"?"Receitas nominais":"Despesas nominais"));
+    add(line,"strong",formatFinanceiroCurrency(entry[type]/100));row.append(line);
+    const track=document.createElement("div");track.className="dash-bar-track";track.setAttribute("aria-hidden","true");
+    const fill=document.createElement("div");fill.className="dash-bar-fill";
+    fill.style.width=(max?Math.abs(entry[type])/max*100:0)+"%";
+    fill.style.background=type==="Receber"?"#15803d":"#b45309";
+    if(entry[type]<0)fill.style.opacity=".55";
+    track.append(fill);row.append(track);group.append(row);
+   }
+  }
+  add(section,"p","As barras representam a magnitude dos valores; sinais negativos permanecem explícitos nos rótulos.");
+ }
+}
 function renderFinanceiroRows(){
  const tbody=document.getElementById("fin-rows");
  if(!tbody)return;
  const filtered=financeiroLoaded?financeiroFilteredTitles():[];
  financeiroRenderTotals(filtered);
+ financeiroRenderMonthly(filtered);
  for(const id of ["fin-export","fin-print"]){const button=document.getElementById(id);if(button)button.disabled=!financeiroLoaded||financeiroSaving||!financeiroCan("read")||!filtered.length;}
  tbody.replaceChildren();
  if(!filtered.length){
@@ -1797,6 +1846,7 @@ function financeiroView(){
    <article class="metric"><div class="metric-label">Títulos exibidos</div><div class="metric-value" id="fin-total-count">—</div></article>
   </div>
   <p class="form-hint">Totais dos lançamentos filtrados; não representam saldo bancário, pagamentos efetivos ou inadimplência.</p>
+  <details style="margin:14px 0"><summary>Visualizar gráficos financeiros mensais</summary><p class="form-hint">Gráficos dos títulos filtrados. Cancelados não entram na competência; somente títulos liquidados entram nos recebimentos e pagamentos efetivos. Datas ausentes não são presumidas. Não representa saldo bancário.</p><div id="fin-monthly-charts" aria-live="polite" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:20px"></div></details>
   <form class="api-form" id="fin-filters">
    <div class="field"><label for="fin-search">Pesquisar histórico ou conta</label><input id="fin-search" name="busca" placeholder="Pesquisar" disabled></div>
    <div class="field"><label for="fin-filter-type">Tipo de título</label><select id="fin-filter-type" name="tipo" disabled><option value="">Todos</option><option value="Receber">Receber</option><option value="Pagar">Pagar</option></select></div>
