@@ -83,6 +83,41 @@ def end_browser_session(request: Request):
     return response
 
 
+@router.get("/master/stock-access-check", include_in_schema=False)
+def master_stock_access_check(
+    request: Request,
+    response: Response,
+    principal: AuthenticatedPrincipal = Depends(require_capability_dependency("configuracoes:update")),
+) -> dict[str, object]:
+    """Read-only capability probe; never returns a connection string or stock data."""
+    response.headers["Cache-Control"] = "no-store"
+    if (
+        os.getenv("BRAVO_MASTER_PREVIEW_CHECK") != "true"
+        or request.app.state.storage_backend != "postgres"
+    ):
+        raise HTTPException(404, "Consulta indisponível.")
+    if principal.profile != "Admin" or not _preview_is_master(principal.subject):
+        raise HTTPException(403, "Consulta exclusiva do Master.")
+    try:
+        with create_postgres_connection_factory()() as connection:
+            row = connection.execute("""
+                SELECT current_user = 'bravo_shadow_auth_preview_login'
+                    OR pg_has_role(current_user, 'bravo_shadow_auth_preview', 'USAGE'),
+                    has_column_privilege(current_user, 'bravo_shadow.estoque', 'fornecedor', 'SELECT'),
+                    has_column_privilege(current_user, 'bravo_shadow.estoque', 'origem', 'SELECT'),
+                    has_column_privilege(current_user, 'bravo_shadow.estoque', 'senha_cadeado', 'SELECT'),
+                    has_column_privilege(current_user, 'bravo_shadow.estoque', 'item', 'INSERT'),
+                    has_column_privilege(current_user, 'bravo_shadow.estoque', 'item', 'UPDATE')
+            """).fetchone()
+    except (PostgresError, RuntimeError, ValueError):
+        logger.warning("Consulta de permissões do estoque indisponível.")
+        raise HTTPException(503, "Consulta indisponível.") from None
+    if row is None:
+        raise HTTPException(503, "Consulta indisponível.")
+    return dict(zip(("restricted_role", "supplier_read", "origin_read", "lock_code_read",
+                     "item_insert", "item_update"), map(bool, row)))
+
+
 @router.post("/master/review-rehearsal")
 def rehearse_master_review(
     request: Request,
