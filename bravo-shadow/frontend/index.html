@@ -2210,7 +2210,15 @@ function documentosRenderRows(){
    const preview=document.createElement("button");
    preview.type="button";preview.className="action-btn";preview.textContent="👁";
    preview.title="Visualizar PDF";preview.setAttribute("aria-label","Visualizar PDF: "+item.titulo);
-   preview.addEventListener("click",()=>{if(documentosApiClient)void documentosDownload(item.id,documentosApiClient,true);});
+   preview.addEventListener("click",()=>{
+    if(!documentosApiClient)return;
+    const dialog=document.getElementById("documentos-preview");
+    dialog.querySelector("strong").textContent=item.titulo;
+    dialog.querySelector("[data-pdf-status]").textContent="Carregando PDF…";
+    dialog.querySelector("a").hidden=true;
+    dialog.showModal();
+    void documentosDownload(item.id,documentosApiClient,true);
+   });
    actions.prepend(preview);
   }
   if(hasBravoCapability("documentos:update")){const edit=document.createElement("button");edit.type="button";edit.className="action-btn";edit.textContent="Substituir";edit.addEventListener("click",()=>documentosStartReplacement(item));actions.append(edit);}
@@ -2285,18 +2293,25 @@ async function documentosDownload(id,api,preview=false){
    if(sequence!==documentosDownloadSequence||moduloAtual!=="documentos")return;
    if(!/\.pdf$/i.test(item.nomeArquivo)||signature!=="%PDF-")throw new Error("O arquivo retornado não é um PDF válido.");
    const dialog=document.getElementById("documentos-preview");
-   const frame=dialog.querySelector("iframe"),open=dialog.querySelector("a");
+   if(!dialog?.open)return;
+   const open=dialog.querySelector("a");
    const url=URL.createObjectURL(new Blob([blob],{type:"application/pdf"}));
    dialog.querySelector("strong").textContent=item.nomeArquivo;
-   frame.src=url;open.href=url;
-   dialog.addEventListener("close",()=>{frame.removeAttribute("src");open.removeAttribute("href");URL.revokeObjectURL(url);},{once:true});
-   dialog.showModal();
+   open.href=url;open.hidden=false;open.focus();
+   dialog.querySelector("[data-pdf-status]").textContent="Toque em Abrir PDF para visualizar no navegador.";
+   dialog.addEventListener("close",()=>{open.removeAttribute("href");URL.revokeObjectURL(url);},{once:true});
    documentosSetStatus("Prévia disponível: "+item.nomeArquivo,"ok");
    return;
   }
   const url=URL.createObjectURL(new Blob([blob],{type:"application/octet-stream"})),link=document.createElement("a");link.href=url;link.download=item.nomeArquivo;link.hidden=true;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
   documentosSetStatus("Download preparado: "+item.nomeArquivo,"ok");
- }catch(error){if(error?.name==="AbortError"||sequence!==documentosDownloadSequence)return;documentosSetStatus(error?.status===403?"Seu perfil não possui documentos:read.":error?.status===401?"Sessão expirada. Entre novamente.":(error?.message||"Não foi possível baixar o documento."),"err");}
+ }catch(error){
+  if(error?.name==="AbortError"||sequence!==documentosDownloadSequence)return;
+  const message=error?.status===403?"Seu perfil não possui documentos:read.":error?.status===401?"Sessão expirada. Entre novamente.":(error?.message||"Não foi possível abrir o documento.");
+  documentosSetStatus(message,"err");
+  const previewStatus=preview&&document.getElementById("documentos-preview")?.querySelector("[data-pdf-status]");
+  if(previewStatus)previewStatus.textContent=message;
+ }
 }
 window.addEventListener("bravo:session-ready",event=>{const api=event.detail?.api;if(!api||typeof api.get!=="function")return;documentosApiClient=api;documentosApplyPermissions();if(moduloAtual==="documentos"){void documentosLoad(api);void documentosLoadCategories(api);}});
 window.addEventListener("bravo:session-ended",()=>{const preview=document.getElementById("documentos-preview");if(preview?.open)preview.close();documentosApiClient=null;documentosRequestSequence++;documentosCategorySequence++;documentosDownloadSequence++;documentosRequestController?.abort();documentosCategoryController?.abort();documentosDownloadController?.abort();documentosRequestController=null;documentosCategoryController=null;documentosDownloadController=null;documentosItems=[];documentosCategories=[];documentosEditingId=null;documentosEditingCategoryId=null;documentosEditingFolder="Geral";documentosCategoryTouched=false;if(moduloAtual==="documentos")documentosView();});
@@ -2315,10 +2330,10 @@ function documentosView(){
   <dialog id="documentos-preview" aria-label="Visualizar PDF" style="width:min(92vw,960px);max-width:92vw;background:var(--s2);color:inherit;border:1px solid var(--line);border-radius:12px">
    <form method="dialog" style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:12px">
     <strong style="overflow-wrap:anywhere;flex:1"></strong>
-    <a class="action-btn" target="_blank" rel="noopener noreferrer">Abrir PDF</a>
+    <a class="action-btn" target="_blank" rel="noopener noreferrer" hidden>Abrir PDF</a>
     <button class="action-btn" autofocus>Fechar</button>
    </form>
-   <iframe title="Prévia do PDF" style="display:block;width:100%;height:68vh;border:0"></iframe>
+   <p data-pdf-status role="status" aria-live="polite"></p>
   </dialog>
   <div class="section-head" style="margin-top:24px"><h2>Documentos cadastrados</h2><span id="documentos-count">Aguardando API</span></div>
   <div class="api-toolbar"><input id="documentos-search" type="search" placeholder="Buscar por título, pasta ou nome do arquivo" aria-label="Buscar documentos" disabled><select id="documentos-filter-folder" aria-label="Filtrar por pasta" disabled><option value="">Todas as pastas</option></select></div>
