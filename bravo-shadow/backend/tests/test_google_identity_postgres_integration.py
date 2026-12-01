@@ -35,8 +35,8 @@ def google_identity_database():
     _guard_test_database(DATABASE_URL)
     migration_dir = Path(__file__).resolve().parents[2] / "supabase" / "migrations"
     migrations = sorted(migration_dir.glob("*.sql"))
-    if len(migrations) != 7:
-        raise RuntimeError(f"Esperadas 7 migrations; encontradas {len(migrations)}.")
+    if len(migrations) != 8:
+        raise RuntimeError(f"Esperadas 8 migrations; encontradas {len(migrations)}.")
     with psycopg.connect(DATABASE_URL, autocommit=True) as connection:
         for role in ("anon", "authenticated", "service_role"):
             if connection.execute(
