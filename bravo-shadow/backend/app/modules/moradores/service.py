@@ -1,4 +1,5 @@
 from uuid import uuid4
+import os
 
 from app.core.authorization import AuthenticatedPrincipal
 from app.core.audit import AuditEvent
@@ -7,6 +8,7 @@ from fastapi import HTTPException, status
 
 from app.core.repositories import CollectionRepository, InMemoryCollectionRepository
 from .schemas import Morador, MoradorInput, MoradorImportBatch
+from .import_validation import preview_import
 
 
 class MoradoresService:
@@ -102,7 +104,18 @@ class MoradoresService:
     def import_batch(self, batch: MoradorImportBatch, *, actor: AuthenticatedPrincipal | None = None, request_id: str | None = None) -> int:
         self._require_audited_write(actor)
         if self.audit_sink is not None:
-            raise HTTPException(status_code=503, detail="Importação em lote aguarda contrato transacional próprio; nenhuma alteração foi aplicada.")
+            if os.environ.get("BRAVO_ENABLE_RESIDENT_BATCH_IMPORT", "").strip() != "1":
+                raise HTTPException(status_code=503, detail="Importação em lote ainda não habilitada; nenhuma alteração foi aplicada.")
+            if not 1 <= len(batch.moradores) <= 500:
+                raise HTTPException(status_code=422, detail="Informe de 1 a 500 cadastros por lote.")
+            preview = preview_import(batch.moradores, [])
+            if preview["pendencias"]:
+                raise HTTPException(status_code=409, detail="Lote contém pendências. Corrija o arquivo antes de importar.")
+            operation = self._audited_repository("import_batch_audited")
+            items = [Morador(id=f"mor_shadow_{uuid4().hex}", **data.model_dump()) for data in batch.moradores]
+            events = [self._audit_event(actor, "create", item.id, request_id) for item in items]
+            operation(batch.moradores, items, events, self.audit_sink)
+            return len(items)
         for data in batch.moradores:
             item = Morador(id=f"mor_import_{uuid4().hex}", **data.model_dump())
             self.repository.add(item.id, item)
