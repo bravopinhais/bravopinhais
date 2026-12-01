@@ -131,6 +131,35 @@ class PostgresMoradoresRepository(_PostgresCadastroRepository):
             (*self._values(item), item_id), event, audit_sink, missing_detail="Morador não encontrado.",
         )
 
+    def import_batch_audited(self, incoming, items, events, audit_sink) -> None:
+        from app.modules.moradores.import_validation import preview_import
+
+        append = getattr(audit_sink, "append_in_transaction", None)
+        if not callable(append) or not (len(incoming) == len(items) == len(events)):
+            raise HTTPException(status_code=503, detail="Importação transacional indisponível.")
+        with PostgresUnitOfWork(self._connection_factory) as uow:
+            connection = uow.connection
+            if connection is None:
+                raise HTTPException(status_code=503, detail="Conexão indisponível.")
+            cursor = connection.cursor()
+            try:
+                # Serializa o lote com outros INSERT/UPDATE/DELETE da tabela.
+                cursor.execute("SET LOCAL lock_timeout = '5s'")
+                cursor.execute(f"LOCK TABLE {self._table} IN SHARE ROW EXCLUSIVE MODE")
+                cursor.execute(f"SELECT {self._columns} FROM {self._table}")
+                existing = [self._entity(row) for row in cursor.fetchall()]
+                preview = preview_import(incoming, existing)
+                if preview["pendencias"]:
+                    raise HTTPException(status_code=409, detail="Lote contém pendências. Valide novamente; nenhum cadastro foi importado.")
+                for item, event in zip(items, events):
+                    cursor.execute(
+                        f"INSERT INTO {self._table} ({self._columns}) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                        (item.id, *self._values(item)),
+                    )
+                    append(connection, event)
+            finally:
+                cursor.close()
+
     def delete_audited(self, item_id: str, event: Any, audit_sink: Any) -> None:
         self._execute_audited(f"DELETE FROM {self._table} WHERE id = %s", (item_id,), event, audit_sink, missing_detail="Morador não encontrado.")
 
