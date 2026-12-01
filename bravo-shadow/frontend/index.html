@@ -5,6 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#111315">
 <title>Bravo Shadow — Ambiente de evolução</title>
+<script>
+try{
+ if(localStorage.getItem("bravo-shadow-theme")==="light")document.documentElement.dataset.theme="light";
+}catch{}
+</script>
 <style>
 :root{color-scheme:dark;--bg:#111315;--s1:#191d20;--s2:#202529;--s3:#272e33;--text:#edf1f3;--soft:#c2cbd0;--muted:#929da4;--line:#343d43;--line2:#465159;--accent:#36b7a5;--accent2:#49cbb8;--shadow:0 16px 42px rgba(0,0,0,.24);--r:16px;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
 *{box-sizing:border-box}[hidden]{display:none!important}html,body{margin:0;min-height:100%;background:var(--bg);color:var(--text)}body{min-height:100vh}button{font:inherit;color:inherit}button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:3px}.skip-link{position:fixed;top:10px;left:10px;z-index:20;transform:translateY(-160%);padding:10px 14px;border-radius:9px;background:var(--accent);color:#071311;font-size:12px;font-weight:800;text-decoration:none}.skip-link:focus{transform:translateY(0)}
@@ -33,6 +38,21 @@
 .login-foot{text-align:center;color:#68747b;font-size:10px;margin-top:25px}
 .login-privacy{margin-top:18px;border-top:1px solid #343d43;padding-top:15px;color:#aab5bb;font-size:11px;line-height:1.65}.login-privacy summary{color:#8de2d5;font-weight:700;cursor:pointer;list-style-position:inside}.login-privacy p{margin:10px 0 0}.login-privacy a{color:#8de2d5}
 @media(max-width:480px){.login-gate{padding:16px}.login-shell{border-radius:20px}}
+
+.theme-control{display:inline-flex;align-items:center;gap:6px;color:var(--soft);font-size:12px;white-space:nowrap}
+.theme-control select{background:var(--s2);color:var(--text);border:1px solid var(--line2);border-radius:8px;padding:7px;font:inherit}
+.theme-control select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.login-theme{display:flex;justify-content:center;margin-top:18px}
+:root[data-theme=light]{color-scheme:light;--bg:#f1f5f5;--s1:#fff;--s2:#e8eeee;--s3:#dce7e7;--text:#17282a;--soft:#374d51;--muted:#52666b;--line:#cbd8da;--line2:#a5b8bb;--accent:#087769;--accent2:#08695f;--shadow:0 16px 42px rgba(24,58,62,.12)}
+[data-theme=light] .topbar{background:rgba(241,245,245,.94)}
+[data-theme=light] .login-gate{background:radial-gradient(ellipse at 18% 18%,rgba(54,183,165,.13),transparent 40%),var(--bg)}
+[data-theme=light] .login-shell{background:var(--s1);border-color:var(--line);box-shadow:var(--shadow)}
+[data-theme=light] .login-divider{background:var(--line)}
+[data-theme=light] .login-privacy{border-color:var(--line)}
+[data-theme=light] .login-brand small,[data-theme=light] .login-foot,[data-theme=light] .login-security,[data-theme=light] .nav-label{color:var(--muted)}
+[data-theme=light] .login-copy,[data-theme=light] .login-privacy,[data-theme=light] .login-action .api-status{color:var(--soft)}
+[data-theme=light] .login-eyebrow,[data-theme=light] .login-security span:first-child,[data-theme=light] .login-privacy summary,[data-theme=light] .login-privacy a,[data-theme=light] .nav button[aria-current=page],[data-theme=light] .env{color:var(--accent2)}
+@media(max-width:480px){.top-actions{gap:6px}.top-actions .avatar{display:none}.top-actions .theme-control{gap:4px}.top-actions .env{padding:6px;font-size:9px}}
 </style>
 </head>
 <body>
@@ -45,6 +65,7 @@
   <h1 id="login-title">Bem-vindo de volta</h1>
   <p class="login-copy">Entre com sua conta Google já cadastrada no Bravo. Seu perfil e suas permissões serão confirmados pelo sistema.</p>
   <div class="login-action"><div id="bravo-auth-root" aria-label="Autenticação do ambiente Shadow"><span class="api-status" role="status" aria-live="polite">Preparando acesso seguro…</span></div></div>
+  <div class="login-theme"><label class="theme-control">Tema <select data-bravo-theme><option value="dark">Escuro</option><option value="light">Claro</option></select></label></div>
   <div class="login-divider"></div>
   <div class="login-security"><span aria-hidden="true">⛨</span><span>Somente contas Google vinculadas a usuários ativos do Bravo podem acessar. Não existe cadastro aberto nem senha local nesta versão.</span></div>
   <details class="login-privacy"><summary>Consultar aviso de privacidade e LGPD</summary><p>O Sistema de Gestão de Condomínio poderá tratar dados de identificação, contato, unidade, informações administrativas e financeiras, documentos e registros de acesso para apoiar a gestão condominial, autenticar usuários e proteger o sistema.</p><p>O condomínio deverá identificar e divulgar seu controlador, o canal oficial para solicitações dos titulares, os fornecedores envolvidos, os prazos de retenção e as demais informações específicas antes do uso com dados reais. Esses dados institucionais ainda estão pendentes de confirmação.</p><p>Você pode exercer os direitos previstos na Lei nº 13.709/2018 (LGPD), conforme aplicável, por meio do canal de privacidade oficial que será informado pelo condomínio. Não envie dados pessoais reais neste ambiente de homologação.</p><p>Este aviso é preliminar e não substitui a política definitiva nem os instrumentos jurídicos de tratamento de dados.</p></details>
@@ -79,7 +100,7 @@
   <div class="side-foot"><b>Ambiente isolado</b><br>Sem conexão com dados de produção.<br>Bravo Shadow · versão de arquitetura 0.1</div>
 </aside>
 <main class="main" id="main-content" tabindex="-1">
-  <header class="topbar"><div class="crumb">Bravo <span aria-hidden="true">/</span> <strong id="breadcrumb">Dashboard</strong></div><div class="top-actions"><div class="env"><span class="dot"></span> AMBIENTE SOMBRA</div><div class="avatar" aria-label="Ambiente de desenvolvimento">BS</div></div></header>
+  <header class="topbar"><div class="crumb">Bravo <span aria-hidden="true">/</span> <strong id="breadcrumb">Dashboard</strong></div><div class="top-actions"><label class="theme-control">Tema <select data-bravo-theme><option value="dark">Escuro</option><option value="light">Claro</option></select></label><div class="env"><span class="dot"></span> AMBIENTE SOMBRA</div><div class="avatar" aria-label="Ambiente de desenvolvimento">BS</div></div></header>
   <div class="content">
     <div class="page-head"><div><div class="eyebrow">Plataforma integrada de gestão</div><h1 id="page-title" tabindex="-1">Visão geral</h1><p id="page-subtitle">Uma nova fundação para o Bravo, preservando sua identidade e preparando a próxima evolução.</p></div><div class="version">BUILD <b>0.1.0 · SHADOW</b></div></div>
     <section class="notice" aria-label="Aviso do ambiente"><div class="notice-icon">✦</div><div><strong>Ambiente de desenvolvimento — dados reais ainda não conectados</strong><p>A interface Shadow já contém módulos conectados à API e outros ainda em preparação. A disponibilidade depende de uma API Shadow própria, autenticação Google e permissões válidas. Nenhum dado de produção é utilizado.</p></div></section>
@@ -2451,6 +2472,24 @@ window.addEventListener("hashchange",()=>{
  if(moduloAtual!=="dashboard")openModule("dashboard");
 });
 if(location.hash&&modules[location.hash.slice(1)])openModule(location.hash.slice(1));
+</script>
+<script>
+(()=>{
+ const root=document.documentElement;
+ const controls=Array.from(document.querySelectorAll("[data-bravo-theme]"));
+ const browserColor=document.querySelector('meta[name="theme-color"]');
+ function applyTheme(theme){
+  root.dataset.theme=theme;
+  browserColor.content=theme==="light"?"#f1f5f5":"#111315";
+  for(const control of controls)control.value=theme;
+ }
+ applyTheme(root.dataset.theme==="light"?"light":"dark");
+ for(const control of controls)control.addEventListener("change",()=>{
+  const theme=control.value==="light"?"light":"dark";
+  applyTheme(theme);
+  try{localStorage.setItem("bravo-shadow-theme",theme);}catch{}
+ });
+})();
 </script>
 <script>window.BRAVO_SHADOW_CONFIG = Object.freeze({enabled:false,clientId:null,apiBase:window.location.origin});</script>
 <script src="/api/v1/auth/config.js"></script>
