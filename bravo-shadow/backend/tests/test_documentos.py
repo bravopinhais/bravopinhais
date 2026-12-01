@@ -302,3 +302,53 @@ def test_document_reads_fail_closed_when_audit_storage_is_unavailable():
     assert detail.status_code == 503
     assert "private audit backend detail" not in listed.text
     assert "private audit backend detail" not in detail.text
+
+
+def test_metadata_edit_preserves_original_file_and_category_link():
+    created = client.post("/api/v1/documentos", json=payload()).json()
+    url = "/api/v1/documentos/" + created["id"]
+    before = client.get(url).json()
+    category = app.state.services.categorias.create(CategoriaInput(nome="Atas"))
+    result = client.put(url + "/metadados", json={
+        "titulo": "  Ata revisada  ", "pasta": "Nome provisório", "categoriaId": category.id,
+    })
+    assert result.status_code == 204
+    assert result.content == b""
+    after = client.get(url).json()
+    assert after == {**before, "titulo": "Ata revisada", "pasta": "Atas", "categoriaId": category.id}
+
+
+def test_metadata_edit_rejects_file_fields_and_invalid_category():
+    created = client.post("/api/v1/documentos", json=payload()).json()
+    url = "/api/v1/documentos/" + created["id"]
+    before = client.get(url).json()
+    data = {"titulo": "Novo", "pasta": "Geral"}
+    for extra in ({"arquivoCompactadoGzip": "alterado"}, {"nomeArquivo": "outro.pdf"}, {"titulo": "  "}):
+        assert client.put(url + "/metadados", json={**data, **extra}).status_code == 422
+    assert client.put(url + "/metadados", json={**data, "categoriaId": "inexistente"}).status_code == 404
+    assert client.put("/api/v1/documentos/inexistente/metadados", json=data).status_code == 404
+    assert client.get(url).json() == before
+
+
+@pytest.mark.parametrize("capabilities", [frozenset(), frozenset({"documentos:read"}), frozenset({"documentos:update"})])
+def test_metadata_edit_requires_both_read_and_update(monkeypatch, capabilities):
+    created = client.post("/api/v1/documentos", json=payload()).json()
+    monkeypatch.setattr(authorization, "ROLE_CAPABILITIES", MappingProxyType({"Admin": capabilities}))
+    assert client.put("/api/v1/documentos/" + created["id"] + "/metadados",
+                      json={"titulo": "Não permitido", "pasta": "Geral"}).status_code == 403
+
+
+def test_metadata_edit_requires_authentication():
+    unauthenticated = TestClient(create_app(storage_backend="memory"))
+    assert unauthenticated.put("/api/v1/documentos/x/metadados",
+                               json={"titulo": "Ata", "pasta": "Geral"}).status_code == 401
+
+
+def test_metadata_edit_fails_closed_when_transactional_adapter_missing():
+    from app.modules.documentos.schemas import DocumentoMetadataInput
+    service = DocumentosService(repository=AuditedDocumentRepository(), audit_sink=DocumentAuditSink())
+    actor = AuthenticatedPrincipal(subject="test", email="test@example.com", profile="Admin", account_status="Ativo")
+    with pytest.raises(HTTPException) as error:
+        service.update_metadata("x", DocumentoMetadataInput(titulo="Ata", pasta="Geral"),
+                                actor=actor, request_id="req")
+    assert error.value.status_code == 503
