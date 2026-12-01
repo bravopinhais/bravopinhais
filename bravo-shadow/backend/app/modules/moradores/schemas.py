@@ -10,6 +10,9 @@ class MoradorInput(BaseModel):
     cpf: str = ""
     petNome: str = ""
     vagaGaragem: str = ""
+    condicao: str = Field(default="", max_length=80)
+    proprietarioNome: str = Field(default="", max_length=160)
+    proprietarioTel: str = Field(default="", max_length=40)
 
     @field_validator("*", mode="before")
     @classmethod
