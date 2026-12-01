@@ -82,12 +82,18 @@ if (root) {
           }
         } catch { storage.removeItem(candidate); }
       }
+      // Detect stale snapshots; never knowingly overwrite another tab's drafts.
+      // localStorage has no atomic compare-and-swap: this is conflict detection,
+      // not a cross-tab transaction guarantee.
+      let snapshot = storage.getItem(key);
       return {
-        load() { return JSON.parse(storage.getItem(key) || "[]"); },
+        load() { return JSON.parse(snapshot || "[]"); },
         save(records) {
           if (!Array.isArray(records) || records.length > 50) throw new Error("Limite de rascunhos excedido.");
+          if (storage.getItem(key) !== snapshot) throw new Error("Fila alterada em outra aba. Preserve os rascunhos desta página.");
           if (!records.length) storage.removeItem(key);
           else storage.setItem(key, JSON.stringify(records));
+          snapshot = storage.getItem(key);
         }
       };
     } catch { return null; }
