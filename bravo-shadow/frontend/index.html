@@ -1547,6 +1547,28 @@ function financeiroFilteredTitles(){
   return (!search||haystack.includes(search))&&(!type||item.tipo===type)&&(!accountFilter||(accountFilter==="__unlinked__"?!item.planoContaId:item.planoContaId===accountFilter));
  });
 }
+function financeiroExportCSV(){
+ if(!financeiroLoaded||!financeiroApiClient||financeiroSaving||!financeiroCan("read"))return;
+ const items=financeiroFilteredTitles();
+ if(!items.length)return;
+ const escape=value=>{
+  let text=String(value??"");
+  if(/^[\s\u0000-\u001f\u007f\uFEFF]*[=+\-@]/u.test(text)||/^[\t\r\n]/u.test(text))text="'"+text;
+  return '"'+text.replace(/"/g,'""')+'"';
+ };
+ const rows=[["Tipo","Conta gerencial","Histórico","Valor (R$)"].map(escape).join(";")];
+ for(const item of items){
+  const account=financeiroPlanAccounts.get(item.planoContaId);
+  const label=account?account.codigo+" · "+account.nome:item.planoContaId||"Não vinculada";
+  const cents=Math.round(item.valor*100);
+  if(!Number.isSafeInteger(cents))return;
+  const numeric=(cents/100).toFixed(2).replace(".",",");
+  rows.push([escape(item.tipo),escape(label),escape(item.historico),numeric].join(";"));
+ }
+ const url=URL.createObjectURL(new Blob(["\uFEFF"+rows.join("\r\n")],{type:"text/csv;charset=utf-8;"}));
+ const link=document.createElement("a");link.href=url;link.download="sgcondo-titulos-financeiros.csv";link.hidden=true;
+ document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
 function financeiroRenderTotals(items){
  const totals={receber:0,pagar:0};
  let valid=financeiroLoaded;
@@ -1569,6 +1591,7 @@ function renderFinanceiroRows(){
  if(!tbody)return;
  const filtered=financeiroLoaded?financeiroFilteredTitles():[];
  financeiroRenderTotals(filtered);
+ const exportButton=document.getElementById("fin-export");if(exportButton)exportButton.disabled=!financeiroLoaded||financeiroSaving||!financeiroCan("read")||!filtered.length;
  tbody.replaceChildren();
  if(!filtered.length){
   const row=document.createElement("tr"),cell=document.createElement("td");
@@ -1668,6 +1691,7 @@ function bindFinanceiroFilters(){
  document.getElementById("fin-filter-type")?.addEventListener("change",renderFinanceiroRows);
  document.getElementById("fin-filter-account")?.addEventListener("change",renderFinanceiroRows);
  document.getElementById("fin-clear-filters")?.addEventListener("click",()=>{form.reset();renderFinanceiroRows();});
+ document.getElementById("fin-export")?.addEventListener("click",financeiroExportCSV);
  document.getElementById("fin-refresh")?.addEventListener("click",()=>{if(!financeiroSaving&&financeiroApiClient)void loadFinanceiroTitles(financeiroApiClient);});
 }
 
@@ -1675,7 +1699,7 @@ function financeiroView(){
  const view=document.getElementById("view");
  view.innerHTML=`<section class="panel">
   <div class="api-toolbar"><div><h2 style="font-size:16px;margin:0">Títulos cadastrados</h2><div class="api-status" id="fin-status" role="status" aria-live="polite">Carregando títulos…</div></div></div>
-  <div class="api-toolbar"><button class="action-btn primary" type="button" id="fin-new" disabled>Novo título</button><button class="action-btn" type="button" id="fin-refresh">Atualizar</button></div>
+  <div class="api-toolbar"><button class="action-btn primary" type="button" id="fin-new" disabled>Novo título</button><button class="action-btn" type="button" id="fin-refresh">Atualizar</button><button class="action-btn" type="button" id="fin-export" disabled>Exportar CSV</button></div>
   <form class="api-form" id="fin-editor" hidden>
    <h3 id="fin-editor-title" style="grid-column:1/-1">Novo título</h3>
    <div class="field"><label for="fin-type">Tipo</label><select id="fin-type" required><option value="Receber">Receber</option><option value="Pagar">Pagar</option></select></div>
