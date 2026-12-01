@@ -4,6 +4,7 @@ from app.core.authorization import AuthenticatedPrincipal, require_capability_de
 from app.core.audit import AuditEvent
 from .schemas import Morador, MoradorInput, MoradorImportBatch, MoradorResumo
 from .service import MoradoresService
+from .import_validation import preview_import
 
 router = APIRouter(prefix="/api/v1/moradores", tags=["Moradores"])
 
@@ -93,6 +94,19 @@ def delete_resident(
     actor: AuthenticatedPrincipal = Depends(require_capability_dependency("moradores:delete")),
 ) -> None:
     get_service(request).delete(item_id, actor=actor, request_id=getattr(request.state, 'request_id', None))
+
+
+@router.post("/importar/previa")
+def preview_resident_import(
+    request: Request,
+    batch: MoradorImportBatch,
+    actor: AuthenticatedPrincipal = Depends(require_capability_dependency("moradores:import")),
+    reader: AuthenticatedPrincipal = Depends(require_capability_dependency("moradores:read")),
+):
+    if len(batch.moradores) > 500:
+        raise HTTPException(status_code=422, detail="Limite de 500 cadastros por lote.")
+    audit_resident_read(request, reader, "list")
+    return preview_import(batch.moradores, get_service(request).list())
 
 
 @router.post("/importar", status_code=status.HTTP_200_OK)
