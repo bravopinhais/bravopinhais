@@ -95,6 +95,29 @@ class PostgresEstoqueRepository(_InventoryPostgresBase):
             (item_id, *self._values(item)),
         )
 
+    def _guard_new_barcode(self, cursor, item_id: str, item: EstoqueItem, *, editing: bool = False) -> None:
+        # Keep legacy duplicates editable when the barcode itself is unchanged.
+        # Serialize audited writers using a transaction-scoped lock before checking.
+        if not item.etiqueta.strip():
+            return
+        cursor.execute(
+            "SELECT pg_advisory_xact_lock(hashtext('bravo_shadow.estoque.barcode:' || lower(btrim(%s)))::bigint)",
+            (item.etiqueta,),
+        )
+        if editing:
+            cursor.execute(
+                f"SELECT 1 FROM {self._table} WHERE id = %s AND lower(btrim(etiqueta)) = lower(btrim(%s))",
+                (item_id, item.etiqueta),
+            )
+            if cursor.fetchone() is not None:
+                return
+        cursor.execute(
+            f"SELECT 1 FROM {self._table} WHERE id <> %s AND lower(btrim(etiqueta)) = lower(btrim(%s)) LIMIT 1",
+            (item_id, item.etiqueta),
+        )
+        if cursor.fetchone() is not None:
+            raise HTTPException(status_code=409, detail="Código de barras já cadastrado em outro produto.")
+
     def add_audited(self, item_id: str, item: EstoqueItem, event: Any, audit_sink: Any) -> None:
         append = getattr(audit_sink, "append_in_transaction", None)
         if not callable(append):
@@ -105,6 +128,7 @@ class PostgresEstoqueRepository(_InventoryPostgresBase):
                 raise RuntimeError("A conexão PostgreSQL não foi aberta.")
             cursor = connection.cursor()
             try:
+                self._guard_new_barcode(cursor, item_id, item)
                 cursor.execute(
                     f"INSERT INTO {self._table} "
                     "(id, item, quantidade, minimo, maximo, etiqueta, foto_nome, "
@@ -127,6 +151,7 @@ class PostgresEstoqueRepository(_InventoryPostgresBase):
                 raise RuntimeError("A conexão PostgreSQL não foi aberta.")
             cursor = connection.cursor()
             try:
+                self._guard_new_barcode(cursor, item_id, item, editing=True)
                 cursor.execute(
                     f"SELECT quantidade FROM {self._table} WHERE id = %s FOR UPDATE",
                     (item_id,),
