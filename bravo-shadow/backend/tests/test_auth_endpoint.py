@@ -319,3 +319,49 @@ def test_manifest_review_registers_only_linked_master_and_exact_hash(monkeypatch
         response = client.post(url, headers=master, json=payload)
         assert response.status_code == 200
         assert response.json() == {"recorded": True, "manifest_sha256": expected_hash}
+
+
+def test_master_stock_access_check_is_read_only_and_restricted(monkeypatch):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    from app.modules.auth import router as auth_router_module
+
+    application = create_app(storage_backend="memory")
+    application.state.google_token_verifier = lambda token: {
+        "sub": token, "email": "admin@example.com", "email_verified": True,
+    }
+    application.state.services.usuarios.create(
+        UsuarioInput(email="admin@example.com", nome="Master fictício",
+                     cargo="Gestor", perfil="Admin")
+    )
+    application.state.storage_backend = "postgres"
+    monkeypatch.setattr(auth_router_module, "_preview_is_master",
+                        lambda subject: subject == "master-ficticio")
+    queries = []
+
+    def execute(sql):
+        queries.append(sql)
+        assert sql.strip().startswith("SELECT")
+        return SimpleNamespace(fetchone=lambda: (True, False, False, False, False, False))
+
+    monkeypatch.setattr(auth_router_module, "create_postgres_connection_factory",
+                        lambda: lambda: nullcontext(SimpleNamespace(execute=execute)))
+    url = "/api/v1/auth/master/stock-access-check"
+    master = {"Authorization": "Bearer master-ficticio"}
+    other = {"Authorization": "Bearer outro-admin"}
+    with TestClient(application) as client:
+        monkeypatch.delenv("BRAVO_MASTER_PREVIEW_CHECK", raising=False)
+        assert client.get(url, headers=master).status_code == 404
+        monkeypatch.setenv("BRAVO_MASTER_PREVIEW_CHECK", "true")
+        assert client.get(url).status_code == 401
+        assert client.get(url, headers=other).status_code == 403
+        assert queries == []
+        response = client.get(url, headers=master)
+        assert response.status_code == 200
+        assert response.headers["cache-control"] == "no-store"
+        assert response.json() == {
+            "restricted_role": True, "supplier_read": False, "origin_read": False,
+            "lock_code_read": False, "item_insert": False, "item_update": False,
+        }
+        assert len(queries) == 1
+        assert url not in client.get("/openapi.json").json()["paths"]

@@ -23,14 +23,18 @@ def test_api_bootstrap_requires_explicit_same_origin_configuration():
 def test_business_api_uses_one_shared_http_transport():
     assert len(re.findall(r"\bfetch\s*\(", API_CLIENT)) == 1
     assert "fetch(" not in HTML
-    assert "fetch(" not in BOOTSTRAP
-    assert 'apiRoot + "/api/v1/auth/me"' in GOOGLE_AUTH
+    assert len(re.findall(r"\bfetch\s*\(", BOOTSTRAP)) == 2
+    assert 'fetch(settings.apiBase + "/api/v1/auth/me"' in BOOTSTRAP
+    assert 'fetch("/api/v1/auth/session"' in BOOTSTRAP
+    assert 'apiRoot + "/api/v1/auth/session"' in GOOGLE_AUTH
     assert "api.get(" in HTML
     assert "api.post(" in HTML
 
 
 def test_browser_session_credentials_are_not_persisted():
-    sources = "\n".join((HTML, API_CLIENT, BOOTSTRAP, GOOGLE_AUTH))
+    # Allow only the two known, non-credential theme preference operations.
+    html_without_theme = HTML.replace('localStorage.getItem("bravo-shadow-theme")', 'null').replace('localStorage.setItem("bravo-shadow-theme",theme)', 'void 0')
+    sources = "\n".join((html_without_theme, API_CLIENT, BOOTSTRAP, GOOGLE_AUTH))
     assert re.search(r"\blocalStorage\s*(?:\.|\[)", sources) is None
     assert re.search(r"\bsessionStorage\s*(?:\.|\[)", sources) is None
     assert re.search(r"\bindexedDB\s*(?:\.|\[)", sources) is None

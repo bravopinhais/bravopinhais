@@ -1,6 +1,7 @@
 """Regressão: todas as rotas de negócio da API exigem identidade Google."""
 
 from fastapi.routing import APIRoute
+from fastapi.testclient import TestClient
 
 from app.core.authentication import get_current_principal
 from app.core.authorization import CAPABILITIES
@@ -33,7 +34,9 @@ def test_every_business_api_route_requires_google_identity():
     unprotected = [
         f"{','.join(sorted(route.methods or []))} {route.path}"
         for route in business_routes
-        if not _depends_on_google_identity(route.dependant)
+        # Logout must also clear an expired session; it exposes no business data.
+        if not (route.path == "/api/v1/auth/session" and route.methods == {"DELETE"})
+        and not _depends_on_google_identity(route.dependant)
     ]
 
     assert not unprotected, (
@@ -67,9 +70,34 @@ def test_every_business_api_route_has_capability_gate_or_is_identity_endpoint():
         f"{','.join(sorted(route.methods or []))} {route.path}"
         for route in business_routes
         if route.path not in {"/api/v1/auth/me", "/api/v1/auth/config.js"}
+        and not (route.path == "/api/v1/auth/session" and route.methods in ({"POST"}, {"DELETE"}))
         and not _has_capability_gate(route.dependant)
     ]
 
     assert not unguarded, (
         "Rotas de negócio sem barreira de capacidade: " + "; ".join(unguarded)
     )
+
+
+def test_browser_logout_rejects_cross_origin_and_missing_session_header():
+    client = TestClient(create_app(storage_backend="memory"), base_url="https://testserver")
+    assert client.delete("/api/v1/auth/session").status_code == 403
+    assert client.delete("/api/v1/auth/session", headers={
+        "X-Bravo-Session": "1", "Sec-Fetch-Site": "cross-site",
+    }).status_code == 403
+    response = client.delete("/api/v1/auth/session", headers={
+        "X-Bravo-Session": "1", "Sec-Fetch-Site": "same-origin",
+    })
+    assert response.status_code == 204
+    cookie = response.headers["set-cookie"].lower()
+    assert "httponly" in cookie and "secure" in cookie and "samesite=strict" in cookie
+    assert "max-age=0" in cookie
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_browser_session_creation_requires_google_identity():
+    application = create_app(storage_backend="memory")
+    route = next(route for route in application.routes
+                 if isinstance(route, APIRoute) and route.path == "/api/v1/auth/session"
+                 and route.methods == {"POST"})
+    assert _depends_on_google_identity(route.dependant)
