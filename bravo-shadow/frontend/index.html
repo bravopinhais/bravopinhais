@@ -1554,14 +1554,26 @@ function formatFinanceiroCurrency(value){
   ? new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(number)
   : "—";
 }
+function financeiroDateLabel(value){
+ if(typeof value!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(value))return "—";
+ return value.slice(8,10)+"/"+value.slice(5,7)+"/"+value.slice(0,4);
+}
 function financeiroFilteredTitles(){
  const search=(document.getElementById("fin-search")?.value||"").trim().toLocaleLowerCase("pt-BR");
  const type=document.getElementById("fin-filter-type")?.value||"";
  const accountFilter=document.getElementById("fin-filter-account")?.value||"";
+ const state=document.getElementById("fin-filter-state")?.value||"";
+ const month=document.getElementById("fin-filter-month")?.value||"";
+ const from=document.getElementById("fin-filter-from")?.value||"";
+ const to=document.getElementById("fin-filter-to")?.value||"";
  return financeiroTitles.filter(item=>{
   const account=financeiroPlanAccounts.get(item.planoContaId);
   const accountLabel=account?account.codigo+" · "+account.nome:(item.planoContaId||"");
   const haystack=[item.historico,item.planoContaId,accountLabel,item.tipo].filter(Boolean).join(" ").toLocaleLowerCase("pt-BR");
+  if(state&&(state==="__unknown__"?!!item.situacao:item.situacao!==state))return false;
+  if(month&&item.competencia?.slice(0,7)!==month)return false;
+  if(from&&(!item.vencimento||item.vencimento<from))return false;
+  if(to&&(!item.vencimento||item.vencimento>to))return false;
   return (!search||haystack.includes(search))&&(!type||item.tipo===type)&&(!accountFilter||(accountFilter==="__unlinked__"?!item.planoContaId:item.planoContaId===accountFilter));
  });
 }
@@ -1574,14 +1586,14 @@ function financeiroExportCSV(){
   if(/^[\s\u0000-\u001f\u007f\uFEFF]*[=+\-@]/u.test(text)||/^[\t\r\n]/u.test(text))text="'"+text;
   return '"'+text.replace(/"/g,'""')+'"';
  };
- const rows=[["Tipo","Conta gerencial","Histórico","Valor (R$)"].map(escape).join(";")];
+ const rows=[["Tipo","Conta gerencial","Histórico","Valor (R$)","Competência","Vencimento","Situação","Liquidação"].map(escape).join(";")];
  for(const item of items){
   const account=financeiroPlanAccounts.get(item.planoContaId);
   const label=account?account.codigo+" · "+account.nome:item.planoContaId||"Não vinculada";
   const cents=Math.round(item.valor*100);
   if(!Number.isSafeInteger(cents))return;
   const numeric=(cents/100).toFixed(2).replace(".",",");
-  rows.push([escape(item.tipo),escape(label),escape(item.historico),numeric].join(";"));
+  rows.push([escape(item.tipo),escape(label),escape(item.historico),numeric,escape(item.competencia),escape(item.vencimento),escape(item.situacao),escape(item.liquidacao)].join(";"));
  }
  const url=URL.createObjectURL(new Blob(["\uFEFF"+rows.join("\r\n")],{type:"text/csv;charset=utf-8;"}));
  const link=document.createElement("a");link.href=url;link.download="sgcondo-titulos-financeiros.csv";link.hidden=true;
@@ -1613,7 +1625,7 @@ function renderFinanceiroRows(){
  tbody.replaceChildren();
  if(!filtered.length){
   const row=document.createElement("tr"),cell=document.createElement("td");
-  cell.colSpan=5;cell.className="empty-state";
+  cell.colSpan=9;cell.className="empty-state";
   cell.textContent=!financeiroLoaded?"Dados financeiros indisponíveis ou em carregamento.":financeiroTitles.length?"Nenhum título corresponde aos filtros.":"Nenhum título financeiro cadastrado.";
   row.append(cell);tbody.append(row);return;
  }
@@ -1623,7 +1635,11 @@ function renderFinanceiroRows(){
    item.tipo==="Receber"?"A receber":item.tipo==="Pagar"?"A pagar":"—",
    (()=>{const account=financeiroPlanAccounts.get(item.planoContaId);return account?account.codigo+" · "+account.nome:(item.planoContaId||"—");})(),
    typeof item.historico==="string"?item.historico:"—",
-   formatFinanceiroCurrency(item.valor)
+   formatFinanceiroCurrency(item.valor),
+   item.competencia?financeiroDateLabel(item.competencia).slice(3):"—",
+   financeiroDateLabel(item.vencimento),
+   item.situacao||"Não informada",
+   financeiroDateLabel(item.liquidacao)
   ];
   for(const value of values){
    const cell=document.createElement("td");
@@ -1675,6 +1691,7 @@ async function loadFinanceiroTitles(api){
   const filterForm=document.getElementById("fin-filters");
   if(search)search.disabled=false;
   if(type)type.disabled=false;
+  for(const id of ["fin-filter-state","fin-filter-month","fin-filter-from","fin-filter-to"]){const el=document.getElementById(id);if(el)el.disabled=false;}
   if(filterForm){const filterButton=filterForm.querySelector('button[type="submit"]');if(filterButton)filterButton.disabled=false;}
   financeiroLoaded=true;financeiroApplyPermissions();renderFinanceiroRows();
   status.textContent=financeiroTitles.length+" título(s) carregado(s) · "+(financeiroPlanAccountsStatus==="loaded"?"contas identificadas por código e nome":"identificadores de conta exibidos como alternativa");
@@ -1689,6 +1706,7 @@ async function loadFinanceiroTitles(api){
   const filterButton=document.querySelector('#fin-filters button[type="submit"]');
   if(search)search.disabled=true;
   if(type)type.disabled=true;
+  for(const id of ["fin-filter-state","fin-filter-month","fin-filter-from","fin-filter-to"]){const el=document.getElementById(id);if(el)el.disabled=true;}
   if(filterButton)filterButton.disabled=true;
   const accountFilter=document.getElementById("fin-filter-account");if(accountFilter)accountFilter.disabled=true;
   const message=error?.status===403
@@ -1708,6 +1726,7 @@ function bindFinanceiroFilters(){
  document.getElementById("fin-search")?.addEventListener("input",renderFinanceiroRows);
  document.getElementById("fin-filter-type")?.addEventListener("change",renderFinanceiroRows);
  document.getElementById("fin-filter-account")?.addEventListener("change",renderFinanceiroRows);
+ for(const id of ["fin-filter-state","fin-filter-month","fin-filter-from","fin-filter-to"])document.getElementById(id)?.addEventListener("change",renderFinanceiroRows);
  document.getElementById("fin-clear-filters")?.addEventListener("click",()=>{form.reset();renderFinanceiroRows();});
  document.getElementById("fin-export")?.addEventListener("click",financeiroExportCSV);
  document.getElementById("fin-refresh")?.addEventListener("click",()=>{if(!financeiroSaving&&financeiroApiClient)void loadFinanceiroTitles(financeiroApiClient);});
@@ -1742,9 +1761,13 @@ function financeiroView(){
    <div class="field"><label for="fin-search">Pesquisar histórico ou conta</label><input id="fin-search" name="busca" placeholder="Pesquisar" disabled></div>
    <div class="field"><label for="fin-filter-type">Tipo de título</label><select id="fin-filter-type" name="tipo" disabled><option value="">Todos</option><option value="Receber">Receber</option><option value="Pagar">Pagar</option></select></div>
    <div class="field"><label for="fin-filter-account">Conta gerencial</label><select id="fin-filter-account" disabled><option value="">Todas</option></select></div>
+   <div class="field"><label for="fin-filter-state">Situação</label><select id="fin-filter-state" disabled><option value="">Todas</option><option value="Pendente">Pendente</option><option value="Liquidado">Liquidado</option><option value="Cancelado">Cancelado</option><option value="__unknown__">Não informada</option></select></div>
+   <div class="field"><label for="fin-filter-month">Competência</label><input id="fin-filter-month" type="month" disabled></div>
+   <div class="field"><label for="fin-filter-from">Vencimento inicial</label><input id="fin-filter-from" type="date" disabled></div>
+   <div class="field"><label for="fin-filter-to">Vencimento final</label><input id="fin-filter-to" type="date" disabled></div>
    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="action-btn" type="submit" disabled>Filtrar</button><button class="action-btn" type="button" id="fin-clear-filters">Limpar filtros</button></div>
   </form>
-  <div class="data-table-wrap"><table class="data-table" aria-label="Títulos financeiros cadastrados"><thead><tr><th scope="col">Tipo</th><th scope="col">Conta do Plano</th><th scope="col">Histórico</th><th scope="col">Valor</th><th scope="col">Ações</th></tr></thead><tbody id="fin-rows"><tr><td colspan="5" class="empty-state">Carregando títulos…</td></tr></tbody></table></div>
+  <div class="data-table-wrap"><table class="data-table" aria-label="Títulos financeiros cadastrados"><thead><tr><th scope="col">Tipo</th><th scope="col">Conta do Plano</th><th scope="col">Histórico</th><th scope="col">Valor</th><th scope="col">Competência</th><th scope="col">Vencimento</th><th scope="col">Situação</th><th scope="col">Liquidação</th><th scope="col">Ações</th></tr></thead><tbody id="fin-rows"><tr><td colspan="9" class="empty-state">Carregando títulos…</td></tr></tbody></table></div>
  </section>`;
  financeiroEditingId=null;financeiroEditingVersion=null;financeiroLoaded=false;
  document.getElementById("fin-new")?.addEventListener("click",()=>financeiroOpenEditor());
