@@ -876,6 +876,12 @@ async function estoqueSave(event){
  };
  if(!payload.item){estoqueSetStatus("Informe a descrição do produto.","err");return;}
  if(payload.minimo>0&&payload.maximo>0&&payload.maximo<payload.minimo){estoqueSetStatus("A quantidade máxima não pode ser menor que a mínima.","err");return;}
+ const normalizeStock=value=>String(value??"").normalize("NFKC").trim().toLocaleLowerCase("pt-BR");
+ const otherProducts=estoqueItems.filter(item=>item.id!==editId);
+ const duplicateCode=payload.etiqueta&&otherProducts.find(item=>normalizeStock(item.etiqueta)===normalizeStock(payload.etiqueta));
+ if(duplicateCode){estoqueSetStatus("Código já cadastrado para "+duplicateCode.item+". Confira o produto existente.","err");return;}
+ const duplicateDescription=!wasEditing&&otherProducts.find(item=>["item","marca","setor"].every(key=>normalizeStock(item[key])===normalizeStock(payload[key])));
+ if(duplicateDescription&&!window.confirm("Já existe um produto com a mesma descrição, marca e setor. Deseja cadastrar outro mesmo assim?"))return;
  const existing=wasEditing?estoqueItems.find(item=>item.id===estoqueEditingId):null;
  payload.fotoNome=existing?.fotoNome||"";payload.fotoCompactadaGzip=existing?.fotoCompactadaGzip||"";payload.fotoPath=existing?.fotoPath||"";
  const photo=document.getElementById("est-foto")?.files?.[0];
@@ -888,7 +894,7 @@ async function estoqueSave(event){
   else await api.post("/api/v1/estoque",payload);
   estoqueResetForm();await estoqueLoad(api);estoqueSetStatus(wasEditing?"Produto atualizado.":"Produto cadastrado.","ok");
  }catch(error){
-  const detail=error?.status===409?"O saldo possui movimentações ou há conflito. Use Acerto de Estoque para alterar o saldo.":error?.status===403?"Seu perfil não possui autorização para esta operação.":error?.status===401?"Sessão expirada. Entre novamente.":(error?.message||"Não foi possível salvar o produto.");
+  const detail=error?.status===409?(error.message||"Conflito no cadastro. Confira o código e o saldo."):error?.status===403?"Seu perfil não possui autorização para esta operação.":error?.status===401?"Sessão expirada. Entre novamente.":(error?.message||"Não foi possível salvar o produto.");
   estoqueSetStatus(detail,"err");
  }finally{estoqueSaving=false;estoqueApplyPermissions();}
 }
