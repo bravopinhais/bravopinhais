@@ -324,6 +324,20 @@ class PostgresDocumentosRepository(_CatalogRepository):
                 raise HTTPException(status_code=409, detail="A categoria informada não existe.") from exc
             raise
 
+    def update_metadata_audited(self, item_id: str, pasta: str, categoria_id: str | None, titulo: str, event, audit_sink) -> None:
+        """Atualiza somente metadados, sem ler ou regravar o arquivo."""
+        try:
+            self._execute_audited(
+                f"UPDATE {self._table} SET pasta = %s, categoria_id = %s, titulo = %s, "
+                "updated_at = now(), version = version + 1 WHERE id = %s",
+                (pasta, categoria_id, titulo, item_id), event, audit_sink,
+                missing_detail="Documento não encontrado.",
+            )
+        except Exception as exc:
+            if self._sqlstate(exc) == "23503":
+                raise HTTPException(status_code=409, detail="A categoria informada não existe.") from exc
+            raise
+
     def delete_audited(self, item_id: str, event, audit_sink) -> None:
         self._execute_audited(
             f"DELETE FROM {self._table} WHERE id = %s", (item_id,),
