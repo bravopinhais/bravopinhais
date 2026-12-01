@@ -724,6 +724,7 @@ function estoqueLevel(item){
  return "Adequado";
 }
 function estoqueApplyPermissions(){
+ const checklist=document.getElementById("est-checklist");if(checklist)checklist.disabled=!estoqueApiClient||!estoqueCan("read");
  const form=document.getElementById("est-form");if(!form)return;
  const allowed=estoqueCan(estoqueEditingId?"update":"create");
  form.querySelectorAll("input,select").forEach(input=>{input.disabled=!allowed||input.type==="file";});
@@ -839,6 +840,46 @@ async function estoqueSave(event){
 }
 window.addEventListener("bravo:session-ready",event=>{const api=event.detail?.api;if(!api||typeof api.get!=="function"||typeof api.post!=="function"||typeof api.put!=="function")return;estoqueApiClient=api;if(moduloAtual==="estoque")void estoqueLoad(api);estoqueApplyPermissions();});
 window.addEventListener("bravo:session-ended",()=>{estoqueApiClient=null;estoqueRequestSequence+=1;estoqueRequestController?.abort();estoqueRequestController=null;estoqueItems=[];estoqueEditingId=null;if(moduloAtual==="estoque")estoqueView();});
+// Checklist de entrega/devolução recuperado do legado; somente leitura.
+function estoqueChecklist(){
+ if(!estoqueApiClient||!estoqueCan("read"))return;
+ const items=estoqueItems.filter(i=>i.status!=="Inativo");
+ const sectors=[...new Set(items.map(i=>i.setor||"Geral / Não definido"))].sort((a,b)=>a.localeCompare(b,"pt-BR"));
+ if(!sectors.length){estoqueSetStatus("Nenhum produto ativo disponível para checklist.","err");return;}
+ const old=document.getElementById("est-checklist-dialog");if(old)old.remove();
+ const dialog=document.createElement("dialog");dialog.id="est-checklist-dialog";
+ Object.assign(dialog.style,{width:"min(760px,94vw)",maxHeight:"90vh",overflow:"auto",background:"var(--panel,#171b22)",color:"var(--text,#e5e7eb)",border:"1px solid var(--line,#475569)",borderRadius:"16px",padding:"20px"});
+ dialog.innerHTML='<h2>Checklist de entrega e devolução</h2><p>Conferência dos produtos ativos por setor.</p><form id="est-checklist-form" class="api-form" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div class="field"><label>Salão / setor<select name="sector"></select></label></div><div class="field"><label>Tipo de vistoria<select name="moment"><option>Entrega antes do uso</option><option>Devolução após o uso</option><option>Conferência de rotina</option></select></label></div><div class="field"><label>Data<input type="date" name="date" required></label></div><div class="field"><label>Morador responsável<input name="resident" maxlength="120"></label></div><div class="field"><label>Bloco / unidade<input name="unit" maxlength="60"></label></div><div class="field"><label>Reserva / evento<input name="event" maxlength="120"></label></div><div class="field" style="grid-column:1/-1"><label>Observações gerais<textarea name="notes" rows="3" maxlength="1200"></textarea></label></div><div style="grid-column:1/-1;overflow:auto" id="est-checklist-preview"></div><div style="grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="action-btn" id="est-checklist-close">Fechar</button><button type="submit" class="action-btn primary">Gerar checklist / PDF</button></div></form>';
+ document.body.append(dialog);
+ const form=dialog.querySelector("form"), fields=form.elements;
+ for(const sector of sectors)fields.sector.add(new Option(sector,sector));
+ const filtered=document.getElementById("est-sector-filter")?.value;
+ if(sectors.includes(filtered))fields.sector.value=filtered;
+ else if(sectors.includes("Salão de Festas"))fields.sector.value="Salão de Festas";
+ const now=new Date();fields.date.value=[now.getFullYear(),String(now.getMonth()+1).padStart(2,"0"),String(now.getDate()).padStart(2,"0")].join("-");
+ const selected=()=>items.filter(i=>(i.setor||"Geral / Não definido")===fields.sector.value).sort((a,b)=>String(a.item).localeCompare(String(b.item),"pt-BR"));
+ const preview=()=>{const div=dialog.querySelector("#est-checklist-preview");div.replaceChildren();const list=document.createElement("ul");for(const item of selected()){const li=document.createElement("li");li.textContent=item.item+" — "+item.quantidade+" "+(item.unidade||"un")+" | "+(item.etiqueta||"Sem código");list.append(li);}const title=document.createElement("strong");title.textContent=selected().length+" itens ativos";div.append(title,list);};
+ fields.sector.addEventListener("change",preview);preview();
+ dialog.querySelector("#est-checklist-close").onclick=()=>dialog.close();
+ dialog.addEventListener("close",()=>dialog.remove(),{once:true});
+ form.addEventListener("submit",event=>{
+  event.preventDefault();if(!estoqueApiClient||!estoqueCan("read")){dialog.close();return;}
+  const win=window.open("","_blank");if(!win){estoqueSetStatus("Permita a abertura de janela para imprimir o checklist.","err");return;}
+  win.opener=null;
+  const doc=win.document;doc.title="SGCondo — Checklist de vistoria";
+  const style=doc.createElement("style");style.textContent="@page{size:A4;margin:12mm}body{font:11px Arial;color:#172033}h1{font-size:22px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #94a3b8;padding:7px;text-align:left;vertical-align:top}th{background:#e2e8f0}tr{break-inside:avoid}thead{display:table-header-group}.notes{white-space:pre-wrap;border:1px solid #94a3b8;min-height:55px;padding:8px}.sign{margin-top:38px;display:flex;justify-content:space-between;gap:24px}@media print{button{display:none}}";doc.head.append(style);
+  const add=(tag,value,parent=doc.body)=>{const n=doc.createElement(tag);n.textContent=value;parent.append(n);return n;};
+  add("h1","SGCondo — Checklist de entrega e devolução");
+  for(const [label,key] of [["Setor","sector"],["Tipo de vistoria","moment"],["Data","date"],["Morador responsável","resident"],["Bloco / unidade","unit"],["Reserva / evento","event"]])add("p",label+": "+(fields[key].value||"________________________"));
+  add("p","Confira as quantidades e marque a situação de cada item.");
+  const table=doc.createElement("table"),head=table.createTHead().insertRow();for(const label of ["Nº","Item / código","Qtd. esperada","Qtd. conferida","Situação","Observações"])add("th",label,head);
+  const body=table.createTBody();selected().forEach((item,index)=>{const row=body.insertRow();for(const value of [String(index+1),String(item.item)+" | "+(item.etiqueta||"—"),String(item.quantidade)+" "+(item.unidade||"un"),"","☐ OK / ☐ Não utilizado / ☐ Faltando / ☐ Danificado",""])add("td",value,row);});doc.body.append(table);
+  add("h3","Observações gerais");add("p",fields.notes.value,doc.body).className="notes";
+  const signs=doc.createElement("div");signs.className="sign";add("span","________________________ Morador responsável",signs);add("span","________________________ Responsável pela vistoria",signs);doc.body.append(signs);
+  const print=add("button","Imprimir / Salvar como PDF");print.onclick=()=>win.print();
+ });
+ dialog.showModal();
+}
 function estoqueView(){
  const view=document.getElementById("view");
  view.innerHTML=`<section class="panel">
@@ -867,7 +908,7 @@ function estoqueView(){
   <p class="form-hint">Quantidades aceitam até três casas decimais; valor unitário, duas. A edição de saldo com histórico de movimentações é bloqueada pelo serviço. A imagem compactada Gzip/Base64 é aceita pelo schema atual, mas armazenamento externo e gestão de fotos ainda precisam de definição.</p>
  </section>
  <section class="panel" style="margin-top:16px">
-  <div class="api-toolbar"><div><strong style="font-size:13px">Visão geral do inventário</strong><div class="api-status">Indicadores dependem da consulta autenticada</div></div><span class="tag">Níveis de estoque</span></div>
+  <div class="api-toolbar"><div><strong style="font-size:13px">Visão geral do inventário</strong><div class="api-status">Indicadores dependem da consulta autenticada</div></div><button id="est-checklist" class="action-btn" type="button" disabled>Checklist PDF</button></div>
   <div class="stats-grid" style="margin:12px 0"><div class="stat-card"><span>Estoque adequado</span><strong id="est-count-ok">—</strong></div><div class="stat-card"><span>Estoque crítico</span><strong id="est-count-low">—</strong></div><div class="stat-card"><span>Estoque excedente</span><strong id="est-count-high">—</strong></div></div>
   <div class="api-form" style="grid-template-columns:repeat(3,minmax(0,1fr));align-items:end">
    <div class="field"><label for="est-search">Pesquisar item / código / marca</label><input id="est-search" name="busca" disabled></div>
@@ -883,10 +924,11 @@ function estoqueView(){
    <li>O backend aceita marca, linha, fabricante, data de cadastro, setor, unidade, valor unitário, status, cor e referência de foto.</li>
    <li>Produtos com movimentações não podem ter o saldo alterado pelo cadastro; utilizar Acerto de Estoque.</li>
    <li>Produtos com movimentações não podem ser excluídos pelo serviço atual.</li>
-   <li>Scanner por câmera, impressão de etiquetas, checklist, relatórios por setor e gestão de arquivos/fotos ainda não estão integrados à tela Shadow.</li><li>A foto existente é preservada na edição, mas upload e armazenamento de novas imagens ainda não estão implementados.</li>
+   <li>Scanner por câmera, impressão de etiquetas, relatórios por setor e gestão de arquivos/fotos ainda não estão integrados à tela Shadow.</li><li>A foto existente é preservada na edição, mas upload e armazenamento de novas imagens ainda não estão implementados.</li>
    <li>Consulta, cadastro e edição usam estoque:read/create/update; exclusão física não é oferecida na interface.</li>
   </ul>
  </section>`;
+ document.getElementById("est-checklist").addEventListener("click",estoqueChecklist);
  document.getElementById("est-form").addEventListener("submit",estoqueSave);
  document.getElementById("est-cancel").addEventListener("click",estoqueResetForm);
  for(const id of ["est-search","est-filter","est-sector-filter"]){document.getElementById(id).addEventListener("input",estoqueRenderRows);}
