@@ -114,5 +114,7 @@ def import_residents(
     request: Request,
     batch: MoradorImportBatch,
     actor: AuthenticatedPrincipal = Depends(require_capability_dependency("moradores:import")),
+    creator: AuthenticatedPrincipal = Depends(require_capability_dependency("moradores:create")),
+    reader: AuthenticatedPrincipal = Depends(require_capability_dependency("moradores:read")),
 ) -> dict[str, int]:
     return {"importados": get_service(request).import_batch(batch, actor=actor, request_id=getattr(request.state, 'request_id', None))}
