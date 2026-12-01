@@ -681,7 +681,7 @@ function estoqueStartEdit(id){
  const item=estoqueItems.find(entry=>entry.id===id);if(!item||!estoqueCan("update"))return;
  estoqueEditingId=id;
  const values={item:item.item,etiqueta:item.etiqueta,marca:item.marca,linha:item.linha,fabricante:item.fabricante,dataCadastro:item.dataCadastro,setor:item.setor,unidade:item.unidade,quantidade:item.quantidade,minimo:item.minimo,maximo:item.maximo,valorUnitario:item.valorUnitario,status:item.status,cor:item.cor,fotoPath:item.fotoPath};
- for(const [key,value] of Object.entries(values)){const input=document.getElementById("est-"+({dataCadastro:"data",valorUnitario:"valor",fotoPath:"foto-path"}[key]||key));if(input)input.value=value??"";}
+ for(const [key,value] of Object.entries(values)){const input=document.getElementById("est-"+({dataCadastro:"data",valorUnitario:"valor",fotoPath:"foto-path",status:"item-status"}[key]||key));if(input)input.value=value??"";}
  document.getElementById("est-foto").value="";
  const heading=document.querySelector("#est-form")?.previousElementSibling?.querySelector("h2");if(heading)heading.textContent="Editar produto";
  estoqueApplyPermissions();estoqueSetStatus("Editando cadastro. O saldo com movimentações não pode ser alterado aqui.");
@@ -718,7 +718,7 @@ async function estoqueSave(event){
   fabricante:document.getElementById("est-fabricante").value.trim(),dataCadastro:document.getElementById("est-data").value,
   setor:document.getElementById("est-setor").value.trim(),unidade:document.getElementById("est-unidade").value,
   quantidade:num("est-qtd"),minimo:num("est-min"),maximo:num("est-max"),valorUnitario:num("est-valor"),
-  status:document.getElementById("est-status").value,cor:document.getElementById("est-cor").value.trim()
+  status:document.getElementById("est-item-status").value,cor:document.getElementById("est-cor").value.trim()
  };
  if(!payload.item){estoqueSetStatus("Informe a descrição do produto.","err");return;}
  if(payload.minimo>0&&payload.maximo>0&&payload.maximo<payload.minimo){estoqueSetStatus("A quantidade máxima não pode ser menor que a mínima.","err");return;}
@@ -756,7 +756,7 @@ function estoqueView(){
    <div class="field"><label for="est-min">Quantidade mínima</label><input id="est-min" name="minimo" type="number" min="0" step="0.001" value="0" disabled></div>
    <div class="field"><label for="est-max">Quantidade máxima</label><input id="est-max" name="maximo" type="number" min="0" step="0.001" value="0" disabled></div>
    <div class="field"><label for="est-valor">Valor unitário (R$)</label><input id="est-valor" name="valorUnitario" type="number" min="0" step="0.01" value="0" disabled></div>
-   <div class="field"><label for="est-status">Status</label><select id="est-status" name="status" disabled><option>Ativo</option><option>Inativo</option></select></div>
+   <div class="field"><label for="est-item-status">Status</label><select id="est-item-status" name="status" disabled><option>Ativo</option><option>Inativo</option></select></div>
    <div class="field"><label for="est-cor">Cor / característica</label><input id="est-cor" name="cor" maxlength="80" disabled></div>
    <div class="field"><label for="est-foto">Foto do produto</label><input id="est-foto" name="foto" type="file" accept="image/*" disabled></div>
    <div class="field"><label for="est-foto-path">Referência da foto (armazenamento)</label><input id="est-foto-path" name="fotoPath" maxlength="500" disabled></div>
@@ -785,6 +785,11 @@ function estoqueView(){
    <li>Consulta, cadastro e edição usam estoque:read/create/update; exclusão física não é oferecida na interface.</li>
   </ul>
  </section>`;
+ document.getElementById("est-form").addEventListener("submit",estoqueSave);
+ document.getElementById("est-cancel").addEventListener("click",estoqueResetForm);
+ for(const id of ["est-search","est-filter","est-sector-filter"]){document.getElementById(id).addEventListener("input",estoqueRenderRows);}
+ estoqueApplyPermissions();
+ if(estoqueApiClient)void estoqueLoad(estoqueApiClient);
 }
 let empregadosApiClient=null,empregadosItems=[],empregadosRequestSequence=0,empregadosRequestController=null,empregadoEditingId=null;
 function empregadosCan(action){return hasBravoCapability("empregados:"+action);}
