@@ -2206,6 +2206,13 @@ function documentosRenderRows(){
   const row=document.createElement("tr");
   for(const value of [item.pasta,item.titulo,item.nomeArquivo,"Gzip"]){const cell=document.createElement("td");cell.textContent=value;row.append(cell);}
   const actions=document.createElement("td"),download=document.createElement("button");download.type="button";download.className="action-btn";download.textContent="Baixar";download.disabled=!hasBravoCapability("documentos:read");download.addEventListener("click",()=>{if(documentosApiClient)void documentosDownload(item.id,documentosApiClient);});actions.append(download);
+  if(/\.pdf$/i.test(item.nomeArquivo)){
+   const preview=document.createElement("button");
+   preview.type="button";preview.className="action-btn";preview.textContent="👁";
+   preview.title="Visualizar PDF";preview.setAttribute("aria-label","Visualizar PDF: "+item.titulo);
+   preview.addEventListener("click",()=>{if(documentosApiClient)void documentosDownload(item.id,documentosApiClient,true);});
+   actions.prepend(preview);
+  }
   if(hasBravoCapability("documentos:update")){const edit=document.createElement("button");edit.type="button";edit.className="action-btn";edit.textContent="Substituir";edit.addEventListener("click",()=>documentosStartReplacement(item));actions.append(edit);}
   row.append(actions);tbody.append(row);
  }
@@ -2265,20 +2272,34 @@ async function documentosDecompress(bytes){
  if(!total)throw new Error("O arquivo descompactado está vazio.");
  return new Blob(chunks);
 }
-async function documentosDownload(id,api){
- if(!hasBravoCapability("documentos:read"))return;const sequence=++documentosDownloadSequence;documentosDownloadController?.abort();documentosDownloadController=new AbortController();documentosSetStatus("Baixando arquivo…");
+async function documentosDownload(id,api,preview=false){
+ if(!hasBravoCapability("documentos:read"))return;const sequence=++documentosDownloadSequence;documentosDownloadController?.abort();documentosDownloadController=new AbortController();documentosSetStatus(preview?"Carregando prévia…":"Baixando arquivo…");
  try{
   const item=await api.get("/api/v1/documentos/"+encodeURIComponent(id),{signal:documentosDownloadController.signal});if(sequence!==documentosDownloadSequence||moduloAtual!=="documentos")return;
   if(!item||typeof item.arquivoCompactadoGzip!=="string"||typeof item.nomeArquivo!=="string")throw new Error("A API não retornou o arquivo esperado.");
   if(item.arquivoCompactadoGzip.length>8*1024*1024)throw new Error("O arquivo legado ultrapassa o limite de leitura desta tela.");
   const binary=atob(item.arquivoCompactadoGzip),bytes=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
   const blob=await documentosDecompress(bytes);if(sequence!==documentosDownloadSequence||moduloAtual!=="documentos")return;
+  if(preview){
+   const signature=await blob.slice(0,5).text();
+   if(sequence!==documentosDownloadSequence||moduloAtual!=="documentos")return;
+   if(!/\.pdf$/i.test(item.nomeArquivo)||signature!=="%PDF-")throw new Error("O arquivo retornado não é um PDF válido.");
+   const dialog=document.getElementById("documentos-preview");
+   const frame=dialog.querySelector("iframe"),open=dialog.querySelector("a");
+   const url=URL.createObjectURL(new Blob([blob],{type:"application/pdf"}));
+   dialog.querySelector("strong").textContent=item.nomeArquivo;
+   frame.src=url;open.href=url;
+   dialog.addEventListener("close",()=>{frame.removeAttribute("src");open.removeAttribute("href");URL.revokeObjectURL(url);},{once:true});
+   dialog.showModal();
+   documentosSetStatus("Prévia disponível: "+item.nomeArquivo,"ok");
+   return;
+  }
   const url=URL.createObjectURL(new Blob([blob],{type:"application/octet-stream"})),link=document.createElement("a");link.href=url;link.download=item.nomeArquivo;link.hidden=true;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
   documentosSetStatus("Download preparado: "+item.nomeArquivo,"ok");
  }catch(error){if(error?.name==="AbortError"||sequence!==documentosDownloadSequence)return;documentosSetStatus(error?.status===403?"Seu perfil não possui documentos:read.":error?.status===401?"Sessão expirada. Entre novamente.":(error?.message||"Não foi possível baixar o documento."),"err");}
 }
 window.addEventListener("bravo:session-ready",event=>{const api=event.detail?.api;if(!api||typeof api.get!=="function")return;documentosApiClient=api;documentosApplyPermissions();if(moduloAtual==="documentos"){void documentosLoad(api);void documentosLoadCategories(api);}});
-window.addEventListener("bravo:session-ended",()=>{documentosApiClient=null;documentosRequestSequence++;documentosCategorySequence++;documentosDownloadSequence++;documentosRequestController?.abort();documentosCategoryController?.abort();documentosDownloadController?.abort();documentosRequestController=null;documentosCategoryController=null;documentosDownloadController=null;documentosItems=[];documentosCategories=[];documentosEditingId=null;documentosEditingCategoryId=null;documentosEditingFolder="Geral";documentosCategoryTouched=false;if(moduloAtual==="documentos")documentosView();});
+window.addEventListener("bravo:session-ended",()=>{const preview=document.getElementById("documentos-preview");if(preview?.open)preview.close();documentosApiClient=null;documentosRequestSequence++;documentosCategorySequence++;documentosDownloadSequence++;documentosRequestController?.abort();documentosCategoryController?.abort();documentosDownloadController?.abort();documentosRequestController=null;documentosCategoryController=null;documentosDownloadController=null;documentosItems=[];documentosCategories=[];documentosEditingId=null;documentosEditingCategoryId=null;documentosEditingFolder="Geral";documentosCategoryTouched=false;if(moduloAtual==="documentos")documentosView();});
 function documentosView(){
  const view=document.getElementById("view");
  view.innerHTML=`<section class="panel">
@@ -2291,10 +2312,18 @@ function documentosView(){
    <div class="field"><label for="documentos-file">Arquivo original (até 5 MiB)</label><input id="documentos-file" name="arquivo" type="file" accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.txt,.csv,.doc,.docx,.xls,.xlsx,.odt,.ods" disabled><p class="form-hint">PDF, imagens, texto/CSV e documentos Office/LibreOffice. Ao substituir, o arquivo anterior permanece salvo até a confirmação da API.</p></div>
    <div class="api-actions"><button id="documentos-save" type="submit" class="btn-primary" disabled>Salvar documento</button><button id="documentos-reset" type="reset" class="btn-secondary" disabled>Limpar</button></div>
   </form>
+  <dialog id="documentos-preview" aria-label="Visualizar PDF" style="width:min(92vw,960px);max-width:92vw;background:var(--s2);color:inherit;border:1px solid var(--line);border-radius:12px">
+   <form method="dialog" style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:12px">
+    <strong style="overflow-wrap:anywhere;flex:1"></strong>
+    <a class="action-btn" target="_blank" rel="noopener noreferrer">Abrir PDF</a>
+    <button class="action-btn" autofocus>Fechar</button>
+   </form>
+   <iframe title="Prévia do PDF" style="display:block;width:100%;height:68vh;border:0"></iframe>
+  </dialog>
   <div class="section-head" style="margin-top:24px"><h2>Documentos cadastrados</h2><span id="documentos-count">Aguardando API</span></div>
   <div class="api-toolbar"><input id="documentos-search" type="search" placeholder="Buscar por título, pasta ou nome do arquivo" aria-label="Buscar documentos" disabled><select id="documentos-filter-folder" aria-label="Filtrar por pasta" disabled><option value="">Todas as pastas</option></select></div>
   <div class="table-wrap"><table><thead><tr><th>Pasta</th><th>Título</th><th>Arquivo original</th><th>Formato</th><th>Ações</th></tr></thead><tbody id="documentos-rows"><tr><td colspan="5" class="empty-state">A lista será carregada após a conexão segura com a API.</td></tr></tbody></table></div>
-  <div class="notice" style="margin-top:16px"><div class="notice-icon">ⓘ</div><div><strong>Limites preservados nesta etapa</strong><p>O arquivo continua armazenado como Gzip/Base64 no banco; não há armazenamento externo, URL assinada, pré-visualização ou recuperação de órfãos. Exclusão física não é oferecida na interface. O download é entregue como anexo genérico, sem execução/visualização no navegador.</p></div></div>
+  <div class="notice" style="margin-top:16px"><div class="notice-icon">ⓘ</div><div><strong>Limites preservados nesta etapa</strong><p>Use o ícone de olho para visualizar PDFs ou Baixar para salvar o arquivo.</p></div></div>
  </section>`;
  document.getElementById("documentos-form")?.addEventListener("submit",documentosSubmit);
  document.getElementById("documentos-form")?.addEventListener("reset",()=>{documentosEditingId=null;documentosEditingCategoryId=null;documentosEditingFolder="Geral";documentosCategoryTouched=false;setTimeout(()=>{const button=document.getElementById("documentos-save");if(button)button.textContent="Salvar documento";},0);});
@@ -2357,6 +2386,7 @@ function privacidadeView(){
 
 function openModule(id){
  const item=modules[id];if(!item)return;
+ const preview=document.getElementById("documentos-preview");if(preview?.open)preview.close();
  if(bravoCurrentUser&&!canReadBravoModule(id)){
   moduloAtual=id;
   document.getElementById("breadcrumb").textContent=item.name;
