@@ -81,7 +81,7 @@ export function createBravoApiClient({ apiBase, getAuthorizationHeader, onExpire
   // Rascunhos temporários por instância autenticada. Não persistir dados pessoais
   // nem repetir solicitações com resultado desconhecido.
   const pending = new Map();
-  const safeCatalogs = new Set(["/api/v1/categorias", "/api/v1/motivos-acerto"]);
+  const safeCatalogs = new Set(["/api/v1/categorias", "/api/v1/motivos-acerto-estoque"]);
   function renderPending() {
     if (typeof document === "undefined" || !document.body) return;
     let panel = document.getElementById("sgcondo-offline-pending");
@@ -113,6 +113,14 @@ export function createBravoApiClient({ apiBase, getAuthorizationHeader, onExpire
         item.busy = true;
         renderPending();
         try {
+          const existing = await request("GET", item.path);
+          if (!Array.isArray(existing)) throw new BravoApiError("Não foi possível consultar os cadastros existentes.", {status: 409});
+          const normalize = value => String(value ?? "").normalize("NFKC").trim().toLocaleLowerCase("pt-BR");
+          if (existing.some(record => normalize(record.nome) === normalize(item.body.nome))) {
+            item.uncertain = true;
+            showSaveFeedback("Já existe um cadastro com esse nome. Confira a lista e descarte o rascunho se apropriado.", true);
+            return;
+          }
           await request("POST", item.path, item.body, { offlineRetry: true });
           pending.delete(key);
           showSaveFeedback("✓ Cadastro sincronizado. Atualize a lista do módulo.");
@@ -154,7 +162,7 @@ export function createBravoApiClient({ apiBase, getAuthorizationHeader, onExpire
           body && Object.keys(body).length === 1 && typeof body.nome === "string" &&
           body.nome.trim() && body.nome.length <= 200 && typeof window !== "undefined" &&
           window.confirm("Guardar este cadastro como rascunho temporário nesta página?")) {
-        const key = path + ":" + body.nome.trim();
+        const key = path + ":" + body.nome.normalize("NFKC").trim().toLocaleLowerCase("pt-BR");
         if (!pending.has(key)) pending.set(key, {path, body:{nome:body.nome.trim()}, busy:false, uncertain:false});
         renderPending();
         showSaveFeedback("Rascunho offline guardado nesta página. Ainda não foi salvo na nuvem.", true);
