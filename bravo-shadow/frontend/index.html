@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#111315">
 <title>Bravo Shadow — Ambiente de evolução</title>
+<script>if(location.hostname==="gestaocondominio-bravo.vercel.app"){document.documentElement.dataset.bravoProduction="true";document.title="Gestão Condomínio";}</script>
 <script>
 try{
  if(localStorage.getItem("bravo-shadow-theme")==="light")document.documentElement.dataset.theme="light";
@@ -70,6 +71,9 @@ try{
 .login-privacy{margin-top:15px;padding-top:13px;font-size:12px}
 .login-foot{text-align:left;margin-top:20px;color:var(--muted);letter-spacing:.07em}
 #bravo-startup{align-items:center;justify-content:center;font-weight:650;color:var(--soft)}
+[data-production-only]{display:none}
+:root[data-bravo-production=true] [data-preview-only]{display:none}
+:root[data-bravo-production=true] [data-production-only]{display:revert}
 </style>
 </head>
 <body>
@@ -79,7 +83,7 @@ try{
 <section class="login-gate" id="bravo-login-gate" aria-labelledby="login-title" hidden>
  <div class="login-shell">
   <div class="login-header">
-   <div class="login-brand"><div class="login-mark" aria-hidden="true">B</div><div><strong>Guardiões do Bravo</strong><small>Gestão de condomínio</small></div></div>
+   <div class="login-brand"><div class="login-mark" aria-hidden="true">B</div><div><strong><span data-preview-only>Guardiões do Bravo</span><span data-production-only>Gestão Condomínio</span></strong><small><span data-preview-only>Gestão de condomínio</span><span data-production-only>Guardiões do Bravo</span></small></div></div>
    <div class="login-theme"><label class="theme-control">Tema <select data-bravo-theme><option value="dark">Escuro</option><option value="light">Claro</option></select></label></div>
   </div>
   <h1 id="login-title">Bem-vindo de volta</h1>
@@ -88,12 +92,12 @@ try{
   <div class="login-divider"></div>
   <div class="login-security"><span aria-hidden="true">⛨</span><span>Acesso restrito a usuários ativos do condomínio.</span></div>
   <details class="login-privacy"><summary>Consultar aviso de privacidade e LGPD</summary><p>O Sistema de Gestão de Condomínio poderá tratar dados de identificação, contato, unidade, informações administrativas e financeiras, documentos e registros de acesso para apoiar a gestão condominial, autenticar usuários e proteger o sistema.</p><p>O condomínio deverá identificar e divulgar seu controlador, o canal oficial para solicitações dos titulares, os fornecedores envolvidos, os prazos de retenção e as demais informações específicas antes do uso com dados reais. Esses dados institucionais ainda estão pendentes de confirmação.</p><p>Você pode exercer os direitos previstos na Lei nº 13.709/2018 (LGPD), conforme aplicável, por meio do canal de privacidade oficial que será informado pelo condomínio. Não envie dados pessoais reais neste ambiente de homologação.</p><p>Este aviso é preliminar e não substitui a política definitiva nem os instrumentos jurídicos de tratamento de dados.</p></details>
-  <div class="login-foot">BRAVO SHADOW · AMBIENTE DE HOMOLOGAÇÃO ISOLADO</div>
+  <div class="login-foot"><span data-preview-only>BRAVO SHADOW · AMBIENTE DE HOMOLOGAÇÃO ISOLADO</span><span data-production-only>GESTÃO CONDOMÍNIO</span></div>
  </div>
 </section>
 <div class="app" id="bravo-app-shell" hidden>
 <aside class="sidebar" aria-label="Navegação principal">
-  <div class="brand"><div class="brand-mark">B</div><div><strong>BRAVO</strong><small>SHADOW · EVOLUÇÃO</small></div></div>
+  <div class="brand"><div class="brand-mark">B</div><div><strong>BRAVO</strong><small><span data-preview-only>SHADOW · EVOLUÇÃO</span><span data-production-only>GESTÃO CONDOMÍNIO</span></small></div></div>
   <div class="nav-label">Workspace</div>
   <nav class="nav" id="navigation">
     <button data-module="dashboard" aria-current="page"><span class="ico">◈</span>Dashboard</button>
@@ -116,13 +120,13 @@ try{
     <button data-module="direitos_autorais"><span class="ico">§</span>Contratos e Direitos Autorais</button>
     <button data-module="privacidade"><span class="ico">⛨</span>Privacidade e LGPD</button>
   </nav>
-  <div class="side-foot"><b>Ambiente isolado</b><br>Sem conexão com dados de produção.<br>Bravo Shadow · versão de arquitetura 0.1</div>
+  <div class="side-foot" data-preview-only><b>Ambiente isolado</b><br>Sem conexão com dados de produção.<br>Bravo Shadow · versão de arquitetura 0.1</div>
 </aside>
 <main class="main" id="main-content" tabindex="-1">
-  <header class="topbar"><div class="crumb">Bravo <span aria-hidden="true">/</span> <strong id="breadcrumb">Dashboard</strong></div><div class="top-actions"><label class="theme-control">Tema <select data-bravo-theme><option value="dark">Escuro</option><option value="light">Claro</option></select></label><div class="env"><span class="dot"></span> AMBIENTE SOMBRA</div><button class="action-btn" id="bravo-sign-out" type="button">Sair</button></div></header>
+  <header class="topbar"><div class="crumb">Bravo <span aria-hidden="true">/</span> <strong id="breadcrumb">Dashboard</strong></div><div class="top-actions"><label class="theme-control">Tema <select data-bravo-theme><option value="dark">Escuro</option><option value="light">Claro</option></select></label><div class="env"><span class="dot"></span> <span data-preview-only>AMBIENTE SOMBRA</span><span data-production-only>PRODUÇÃO</span></div><button class="action-btn" id="bravo-sign-out" type="button">Sair</button></div></header>
   <div class="content">
-    <div class="page-head"><div><div class="eyebrow">Plataforma integrada de gestão</div><h1 id="page-title" tabindex="-1">Visão geral</h1><p id="page-subtitle">Uma nova fundação para o Bravo, preservando sua identidade e preparando a próxima evolução.</p></div><div class="version">BUILD <b>0.1.0 · SHADOW</b></div></div>
-    <section class="notice" aria-label="Aviso do ambiente"><div class="notice-icon">✦</div><div><strong>Ambiente de desenvolvimento — dados reais ainda não conectados</strong><p>A interface Shadow já contém módulos conectados à API e outros ainda em preparação. A disponibilidade depende de uma API Shadow própria, autenticação Google e permissões válidas. Nenhum dado de produção é utilizado.</p></div></section>
+    <div class="page-head"><div><div class="eyebrow">Plataforma integrada de gestão</div><h1 id="page-title" tabindex="-1">Visão geral</h1><p id="page-subtitle">Acesse os módulos de gestão do condomínio.</p></div><div class="version" data-preview-only>BUILD <b>0.1.0 · SHADOW</b></div></div>
+    <section class="notice" data-preview-only aria-label="Aviso do ambiente"><div class="notice-icon">✦</div><div><strong>Ambiente de desenvolvimento — dados reais ainda não conectados</strong><p>A interface Shadow já contém módulos conectados à API e outros ainda em preparação. A disponibilidade depende de uma API Shadow própria, autenticação Google e permissões válidas. Nenhum dado de produção é utilizado.</p></div></section>
     <div id="view" aria-live="polite" aria-atomic="true">
       <section class="panel dashboard-gate" aria-labelledby="dashboard-api-title">
         <div class="dashboard-gate-head"><div><div class="eyebrow">Dashboard · API protegida</div><h2 id="dashboard-api-title">Indicadores aguardando autenticação</h2></div><span class="tag">Sem dados fictícios</span></div>
@@ -152,16 +156,16 @@ try{
         <button class="module-card" data-module="usuarios"><span class="card-icon">♙</span><strong>Gestão de Usuários</strong><small>Perfis e permissões — em auditoria</small></button>
         <button class="module-card" data-module="configuracoes"><span class="card-icon">⚙</span><strong>Configurações</strong><small>Módulos, preferências e administração</small></button>
       </div>
-      <div class="section-head"><h2>Fundação da nova arquitetura</h2><span>Visão técnica</span></div>
-      <div class="panel"><strong style="font-size:13px">Frontend unificado → API FastAPI → serviços de domínio → camada de persistência</strong><p>A camada visual, a API FastAPI e a persistência PostgreSQL são componentes separados. O login e os indicadores só funcionam quando a API Shadow estiver hospedada e configurada na mesma origem HTTPS da interface, com permissões internas válidas.</p></div>
+      <div class="section-head" data-preview-only><h2>Fundação da nova arquitetura</h2><span>Visão técnica</span></div>
+      <div class="panel" data-preview-only><strong style="font-size:13px">Frontend unificado → API FastAPI → serviços de domínio → camada de persistência</strong><p>A camada visual, a API FastAPI e a persistência PostgreSQL são componentes separados. O login e os indicadores só funcionam quando a API Shadow estiver hospedada e configurada na mesma origem HTTPS da interface, com permissões internas válidas.</p></div>
     </div>
-    <footer class="footer"><span>BRAVO SHADOW · Ambiente de evolução independente</span><button class="action-btn" type="button" data-module="direitos_autorais">Contratos e Direitos Autorais</button><button class="action-btn" type="button" data-module="privacidade">Privacidade e LGPD</button><span>© 2026 Guardiões do Bravo. Todos os direitos reservados.</span><span>Original preservado · Sem acesso à produção</span></footer>
+    <footer class="footer"><span><span data-preview-only>BRAVO SHADOW · Ambiente de evolução independente</span><span data-production-only>Gestão Condomínio</span></span><button class="action-btn" type="button" data-module="direitos_autorais">Contratos e Direitos Autorais</button><button class="action-btn" type="button" data-module="privacidade">Privacidade e LGPD</button><span>© 2026 Guardiões do Bravo. Todos os direitos reservados.</span><span data-preview-only>Original preservado · Sem acesso à produção</span></footer>
   </div>
 </main>
 </div>
 <script>
 const modules={
-dashboard:{name:"Dashboard",title:"Visão geral",desc:"Uma nova fundação para o Bravo, preservando sua identidade e preparando a próxima evolução."},
+dashboard:{name:"Dashboard",title:"Visão geral",desc:"Acesse os módulos de gestão do condomínio."},
 condominio:{name:"Condomínio & Conselho",title:"Condomínio & Conselho",desc:"Dados institucionais, concessionárias e composição do conselho."},
 plano_contas:{name:"Plano de Contas",title:"Plano de Contas",desc:"Estrutura de classificação gerencial de receitas e despesas."},
 financeiro:{name:"Contas a Pagar / Receber",title:"Financeiro",desc:"Títulos, histórico, valores e classificação financeira."},
@@ -1493,8 +1497,8 @@ function dashboardView(){
  </div>
  <div class="section-head"><h2>Alertas e acompanhamento</h2><span>Não disponíveis no contrato atual</span></div>
  <div class="panel"><strong style="font-size:13px">Central de alertas</strong><p>Vencimentos, inadimplência, saldo mínimo, cobertura de estoque, pendências de sincronização e avisos administrativos exigem consultas específicas e regras de negócio ainda não integradas ao Dashboard. Nenhum alerta será inferido a partir de contagens genéricas.</p></div>
- <div class="section-head"><h2>Fundação da nova arquitetura</h2><span>Ambiente independente</span></div>
- <div class="panel"><strong style="font-size:13px">Frontend unificado → API FastAPI → serviços de domínio → persistência isolada</strong><p>O painel executivo será atualizado por serviços autorizados, com agregações no backend e trilha de auditoria. O sistema original permanece preservado durante a migração sombra.</p></div>`;
+ <div class="section-head" data-preview-only><h2>Fundação da nova arquitetura</h2><span>Ambiente independente</span></div>
+ <div class="panel" data-preview-only><strong style="font-size:13px">Frontend unificado → API FastAPI → serviços de domínio → persistência isolada</strong><p>O painel executivo será atualizado por serviços autorizados, com agregações no backend e trilha de auditoria. O sistema original permanece preservado durante a migração sombra.</p></div>`;
 }
 
 window.addEventListener("bravo:session-ready",event=>{
