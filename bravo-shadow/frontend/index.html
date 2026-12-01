@@ -1907,6 +1907,13 @@ function configuracoesView(){
    <button type="button" class="action-btn" id="shadow-record-review" disabled>Confirmar revisão do manifesto</button>
    <p class="form-hint">A confirmação registra sua revisão. A importação é uma etapa separada.</p>
    <p id="shadow-record-review-status" class="api-status" role="status" aria-live="polite"></p>
+   <details>
+    <summary>Aprovação de execução no Tyflex</summary>
+    <p>167 cadastros. Validade até 1º de dezembro de 2026, às 22h34 (Brasília).</p>
+    <p style="overflow-wrap:anywhere">Plano SHA-256: 97a448a3b811c288ccdc7eef743222ef1eb75391200fc0d59442f03381fb11d0</p>
+    <button type="button" class="action-btn" id="shadow-approve-execution">Aprovar plano de execução</button>
+    <p id="shadow-execution-approval-status" role="status" aria-live="polite"></p>
+   </details>
    <button type="button" class="action-btn" id="shadow-rehearse-approval">Simular aprovação do lote fictício</button>
    <p class="form-hint">O ensaio usa 167 cadastros fictícios. A seleção de arquivo abaixo é independente.</p>
    <p id="shadow-rehearsal-status" class="api-status" role="status" aria-live="polite"></p>
@@ -1966,6 +1973,25 @@ function configuracoesView(){
    }finally{reviewDraft.disabled = false;}
   });
 
+  const executionApproval = document.getElementById("shadow-approve-execution");
+  executionApproval?.addEventListener("click", async ()=>{
+   const status = document.getElementById("shadow-execution-approval-status");
+   if(!configuracoesApiClient){
+    status.textContent = "Sessão indisponível. Entre novamente com o Google.";
+    return;
+   }
+   const plan = "97a448a3b811c288ccdc7eef743222ef1eb75391200fc0d59442f03381fb11d0";
+   executionApproval.disabled = true;
+   status.textContent = "Registrando aprovação…";
+   try{
+    const result = await configuracoesApiClient.post("/api/v1/auth/master/execution-approval", {plan_sha256:plan});
+    if(result?.approved !== true || result.plan_sha256 !== plan) throw new Error("A API não confirmou este plano.");
+    status.textContent = "Aprovação registrada. Importação ainda pendente.";
+   }catch(error){
+    status.textContent = error.message || "Falha ao registrar aprovação.";
+    executionApproval.disabled = false;
+   }
+  });
   const rehearsal = document.getElementById("shadow-rehearse-approval");
   rehearsal?.addEventListener("click", async ()=>{
    const status = document.getElementById("shadow-rehearsal-status");

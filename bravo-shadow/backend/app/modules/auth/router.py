@@ -127,6 +127,37 @@ def record_master_manifest_review(
     return {"recorded": True, "manifest_sha256": review.manifest_sha256}
 
 
+class TyflexExecutionApproval(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    plan_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+@router.post("/master/execution-approval")
+def approve_tyflex_execution(
+    request: Request,
+    approval: TyflexExecutionApproval,
+    principal: AuthenticatedPrincipal = Depends(require_capability_dependency("configuracoes:update")),
+) -> dict[str, object]:
+    if (
+        os.getenv("BRAVO_MASTER_PREVIEW_CHECK") != "true"
+        or request.app.state.storage_backend != "postgres"
+    ):
+        raise HTTPException(404, "Aprovação indisponível.")
+    digest = hashlib.sha256(principal.subject.encode("utf-8")).hexdigest()
+    try:
+        with create_postgres_connection_factory()() as connection:
+            row = connection.execute(
+                "SELECT bravo_shadow.preview_approve_tyflex_execution(%s, %s)",
+                (digest, approval.plan_sha256),
+            ).fetchone()
+    except (PostgresError, RuntimeError, ValueError):
+        logger.warning("Registro da aprovação Tyflex indisponível.")
+        raise HTTPException(503, "Registro da aprovação indisponível.") from None
+    if row is None or row[0] is not True:
+        raise HTTPException(403, "A aprovação exige o Master e um plano válido.")
+    return {"approved": True, "plan_sha256": approval.plan_sha256}
+
+
 @router.get("/config.js", response_class=Response)
 async def public_auth_config(request: Request) -> Response:
     """Entrega configuração pública mínima por script same-origin; nunca expõe segredos."""
