@@ -1,12 +1,14 @@
 from uuid import uuid4
 
 from fastapi import HTTPException, status
+from pydantic import ValidationError
 
 from app.core.audit import AuditEvent
 from app.core.authorization import AuthenticatedPrincipal
 
 from app.core.repositories import CollectionRepository, InMemoryCollectionRepository
 from .schemas import FinanceiroInput, FinanceiroTitulo
+from .metadata import FinanceiroMetadata
 
 
 class FinanceiroService:
@@ -23,6 +25,7 @@ class FinanceiroService:
     def create(self, data: FinanceiroInput, *, actor: AuthenticatedPrincipal | None = None, request_id: str | None = None) -> FinanceiroTitulo:
         if self.audit_sink is not None and actor is None:
             raise HTTPException(status_code=403, detail="Identidade autenticada obrigatória para operações financeiras auditadas.")
+        self._require_metadata_persistence(data)
         item = FinanceiroTitulo(id=f"fin_shadow_{uuid4().hex}", **data.model_dump())
         if actor is None:
             self.repository.add(item.id, item)
@@ -36,9 +39,23 @@ class FinanceiroService:
     def update(self, item_id: str, data: FinanceiroInput, expected_version: int, *, actor: AuthenticatedPrincipal | None = None, request_id: str | None = None) -> FinanceiroTitulo:
         if self.audit_sink is not None and actor is None:
             raise HTTPException(status_code=403, detail="Identidade autenticada obrigatória para operações financeiras auditadas.")
-        # A operação CAS do repositório distingue registro ausente de versão obsoleta.
-        # Não é necessário fazer uma leitura separada antes do UPDATE.
-        item = FinanceiroTitulo(id=item_id, version=expected_version, **data.model_dump())
+        self._require_metadata_persistence(data)
+        values = data.model_dump()
+        metadata_fields = set(FinanceiroMetadata.model_fields)
+        # A leitura complementa somente metadados omitidos; o CAS continua
+        # impedindo que uma edição concorrente sobrescreva a versão atual.
+        if metadata_fields - data.model_fields_set and (
+            isinstance(self.repository, InMemoryCollectionRepository)
+            or getattr(self.repository, "supports_financeiro_metadata", False)
+        ):
+            current = self.repository.get(item_id)
+            if current is not None and current.version == expected_version:
+                for key in metadata_fields - data.model_fields_set:
+                    values[key] = getattr(current, key)
+        try:
+            item = FinanceiroTitulo(id=item_id, version=expected_version, **values)
+        except ValidationError as exc:
+            raise HTTPException(status_code=422, detail="Datas e situação financeira incompatíveis.") from exc
         if actor is not None:
             event = self._audit_event(actor, "financeiro:update", item_id, request_id)
             operation = getattr(self.repository, "replace_if_version_audited", None)
@@ -69,6 +86,14 @@ class FinanceiroService:
             operation(item_id, event, self.audit_sink)
             return
         self.repository.delete(item_id)
+
+    def _require_metadata_persistence(self, data: FinanceiroInput) -> None:
+        if not (set(FinanceiroMetadata.model_fields) & data.model_fields_set):
+            return
+        if isinstance(self.repository, InMemoryCollectionRepository):
+            return
+        if not getattr(self.repository, "supports_financeiro_metadata", False):
+            raise HTTPException(status_code=503, detail="Persistência de datas financeiras ainda indisponível. Nenhuma alteração foi gravada.")
 
     @staticmethod
     def _audit_event(actor, action: str, entity_id: str, request_id: str | None) -> AuditEvent:
