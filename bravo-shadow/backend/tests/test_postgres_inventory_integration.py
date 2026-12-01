@@ -666,3 +666,95 @@ def test_hosted_stock_permissions_create_update_and_rollback(postgres_inventory_
                 "SELECT has_column_privilege(%s, 'bravo_shadow.estoque', 'senha_cadeado', 'SELECT')",
                 (role,),
             ).fetchone()[0]
+
+
+@pytest.mark.parametrize("domain", ["moradores", "financeiro"])
+def test_hosted_cadastro_permissions_and_audit_rollback(postgres_inventory_database, domain):
+    from app.core.postgres_cadastros import PostgresMoradoresRepository
+    from app.core.postgres_repositories import PostgresFinanceiroRepository
+    from app.modules.moradores.schemas import Morador
+    from app.modules.financeiro.schemas import FinanceiroTitulo
+
+    url = postgres_inventory_database
+    docs = Path(__file__).resolve().parents[2] / "docs"
+    with psycopg.connect(url, autocommit=True) as connection:
+        connection.execute("""
+            DO $$ BEGIN
+                IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'bravo_shadow_auth_preview') THEN
+                    CREATE ROLE bravo_shadow_auth_preview NOLOGIN NOBYPASSRLS;
+                END IF;
+            END $$;
+            GRANT USAGE ON SCHEMA bravo_shadow TO bravo_shadow_auth_preview;
+            GRANT INSERT ON bravo_shadow.audit_events TO bravo_shadow_auth_preview;
+            GRANT SELECT (id, bloco, apartamento, nome, email, telefone, cpf, pet_nome, vaga_garagem)
+                ON bravo_shadow.moradores TO bravo_shadow_auth_preview;
+            GRANT SELECT (id, tipo, plano_conta_id, historico, valor, created_at, version)
+                ON bravo_shadow.financeiro TO bravo_shadow_auth_preview;
+            CREATE POLICY hosted_resident_baseline_read ON bravo_shadow.moradores
+                FOR SELECT TO bravo_shadow_auth_preview USING (true);
+            CREATE POLICY hosted_finance_baseline_read ON bravo_shadow.financeiro
+                FOR SELECT TO bravo_shadow_auth_preview USING (true);
+        """, prepare=False)
+        if domain == "financeiro":
+            sql = (docs / "sql-financeiro-metadados-revisao.sql").read_text(encoding="utf-8")
+            assert sql.rstrip().endswith("ROLLBACK;")
+            connection.execute(sql.rstrip().removesuffix("ROLLBACK;") + "COMMIT;", prepare=False)
+        sql = (docs / f"sql-{domain}-permissoes-hosted-revisao.sql").read_text(encoding="utf-8")
+        assert sql.rstrip().endswith("ROLLBACK;")
+        connection.execute(sql.rstrip().removesuffix("ROLLBACK;") + "COMMIT;", prepare=False)
+
+    def restricted_connection():
+        connection = psycopg.connect(url, autocommit=True)
+        connection.execute("SET ROLE bravo_shadow_auth_preview")
+        connection.autocommit = False
+        return connection
+
+    sink = PostgresAuditSink(restricted_connection)
+    resident = domain == "moradores"
+    item_id = ("mor_shadow_" if resident else "fin_shadow_") + uuid4().hex
+    entity = "morador" if resident else "financeiro"
+    def event(action):
+        return AuditEvent(actor_subject="synthetic-subject", action=f"{domain}:{action}",
+                          entity_type=entity, entity_id=item_id, outcome="success",
+                          request_id="synthetic-request")
+
+    if resident:
+        repository = PostgresMoradoresRepository(restricted_connection)
+        item = Morador(id=item_id, bloco="A", apartamento="101", nome="Sintético",
+                       condicao="Inquilino", proprietarioNome="Proprietário sintético")
+        updated = item.model_copy(update={"condicao": "Proprietário"})
+        repository.add_audited(item, event("create"), sink)
+        assert repository.get(item_id) == item
+        repository.replace_audited(item_id, updated, event("update"), sink)
+        with pytest.raises(psycopg.Error):
+            repository.replace_audited(item_id, item, event("unauthorized"), sink)
+        assert repository.get(item_id) == updated
+    else:
+        repository = PostgresFinanceiroRepository(restricted_connection)
+        item = FinanceiroTitulo(id=item_id, tipo="Receber", historico="Sintético",
+                                valor=Decimal("10.25"), situacao="Pendente")
+        repository.add_audited(item, event("create"), sink)
+        stored = repository.get(item_id)
+        assert stored.valor == Decimal("10.25")
+        updated = stored.model_copy(update={"situacao": "Cancelado"})
+        version = repository.replace_if_version_audited(updated, stored.version, event("update"), sink)
+        with pytest.raises(psycopg.Error):
+            repository.replace_if_version_audited(stored, version, event("unauthorized"), sink)
+        assert repository.get(item_id).situacao == "Cancelado"
+        assert repository.get(item_id).version == version
+
+    with pytest.raises(psycopg.Error):
+        repository.delete_audited(item_id, event("delete"), sink)
+    with psycopg.connect(url) as connection:
+        assert connection.execute(
+            "SELECT count(*) FROM bravo_shadow.audit_events WHERE entity_id = %s", (item_id,)
+        ).fetchone()[0] == 2
+        for role in ("anon", "authenticated"):
+            assert not connection.execute(
+                "SELECT has_any_column_privilege(%s, %s, 'SELECT')",
+                (role, f"bravo_shadow.{domain}"),
+            ).fetchone()[0]
+        assert not connection.execute(
+            "SELECT has_table_privilege('bravo_shadow_auth_preview', %s, 'DELETE')",
+            (f"bravo_shadow.{domain}",),
+        ).fetchone()[0]
