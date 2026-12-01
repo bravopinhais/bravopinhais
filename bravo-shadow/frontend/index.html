@@ -799,11 +799,11 @@ function estoqueRenderRows(){
  const counts={"Adequado":0,"Crítico":0,"Excedente":0};
  for(const item of estoqueItems)counts[estoqueLevel(item)]++;
  for(const [id,value] of [["est-count-ok",counts.Adequado],["est-count-low",counts.Crítico],["est-count-high",counts.Excedente]]){const node=document.getElementById(id);if(node)node.textContent=String(value);}
- if(!filtered.length){const row=document.createElement("tr"),cell=document.createElement("td");cell.colSpan=10;cell.className="empty-state";cell.textContent=estoqueItems.length?"Nenhum produto corresponde aos filtros.":"Nenhum produto cadastrado.";row.append(cell);tbody.append(row);return;}
+ if(!filtered.length){const row=document.createElement("tr"),cell=document.createElement("td");cell.colSpan=13;cell.className="empty-state";cell.textContent=estoqueItems.length?"Nenhum produto corresponde aos filtros.":"Nenhum produto cadastrado.";row.append(cell);tbody.append(row);return;}
  for(const item of filtered){
   const row=document.createElement("tr");
   const photoCell=document.createElement("td");photoCell.textContent=item.fotoNome||"—";row.append(photoCell);
-  const values=[item.etiqueta||"—",item.item,[item.marca,item.linha].filter(Boolean).join(" / ")||"—",item.fabricante||"—",item.setor||"—",Number(item.quantidade).toLocaleString("pt-BR",{maximumFractionDigits:3})+" "+item.unidade,Number(item.minimo).toLocaleString("pt-BR",{maximumFractionDigits:3})+" / "+Number(item.maximo).toLocaleString("pt-BR",{maximumFractionDigits:3}),estoqueLevel(item)];
+  const values=[item.etiqueta||"—",item.item,[item.marca,item.linha].filter(Boolean).join(" / ")||"—",item.fabricante||"—",item.fornecedor||"—",item.origem||"—",item.senhaCadeado||"—",item.setor||"—",Number(item.quantidade).toLocaleString("pt-BR",{maximumFractionDigits:3})+" "+item.unidade,Number(item.minimo).toLocaleString("pt-BR",{maximumFractionDigits:3})+" / "+Number(item.maximo).toLocaleString("pt-BR",{maximumFractionDigits:3}),estoqueLevel(item)];
   for(const value of values){const cell=document.createElement("td");cell.textContent=String(value??"—");row.append(cell);}
   const actions=document.createElement("td"),wrap=document.createElement("div");wrap.className="row-actions";
   if(estoqueCan("update")){const edit=document.createElement("button");edit.type="button";edit.className="action-btn";edit.textContent="Editar";edit.addEventListener("click",()=>estoqueStartEdit(item.id));wrap.append(edit);}
@@ -816,7 +816,7 @@ function estoqueStartEdit(id){
  if(estoqueSaving)return;
  const item=estoqueItems.find(entry=>entry.id===id);if(!item||!estoqueCan("update"))return;
  estoqueEditingId=id;
- const values={item:item.item,etiqueta:item.etiqueta,marca:item.marca,linha:item.linha,fabricante:item.fabricante,dataCadastro:item.dataCadastro,setor:item.setor,unidade:item.unidade,quantidade:item.quantidade,minimo:item.minimo,maximo:item.maximo,valorUnitario:item.valorUnitario,status:item.status,cor:item.cor,fotoPath:item.fotoPath};
+ const values={item:item.item,etiqueta:item.etiqueta,marca:item.marca,linha:item.linha,fabricante:item.fabricante,dataCadastro:item.dataCadastro,setor:item.setor,unidade:item.unidade,quantidade:item.quantidade,minimo:item.minimo,maximo:item.maximo,valorUnitario:item.valorUnitario,status:item.status,cor:item.cor,fotoPath:item.fotoPath,fornecedor:item.fornecedor,origem:item.origem,senhaCadeado:item.senhaCadeado};
  for(const [key,value] of Object.entries(values)){const input=document.getElementById("est-"+({dataCadastro:"data",valorUnitario:"valor",fotoPath:"foto-path",status:"item-status"}[key]||key));if(input)input.value=value??"";}
  document.getElementById("est-foto").value="";
  const heading=document.querySelector("#est-form")?.previousElementSibling?.querySelector("h2");if(heading)heading.textContent="Editar produto";
@@ -835,7 +835,7 @@ async function estoqueLoad(api){
  try{
   const data=await api.get("/api/v1/estoque",{signal:estoqueRequestController.signal});
   if(sequence!==estoqueRequestSequence||moduloAtual!=="estoque")return;
-  const fields=["id","item","etiqueta","marca","linha","fabricante","dataCadastro","setor","unidade","status","cor","fotoPath"];
+  const fields=["id","item","etiqueta","marca","linha","fabricante","dataCadastro","setor","unidade","status","cor","fotoPath","fornecedor","origem","senhaCadeado"];
   if(!Array.isArray(data)||data.some(item=>!item||fields.some(key=>typeof item[key]!=="string")||["quantidade","minimo","maximo","valorUnitario"].some(key=>!Number.isFinite(Number(item[key])))))throw new Error("A API retornou uma lista de produtos inválida.");
   estoqueItems=data;estoqueRenderRows();estoqueSetStatus(data.length+" produto(s) carregado(s) · saldo e limites atualizados","ok");
  }catch(error){
@@ -872,14 +872,14 @@ async function estoqueSave(event){
   fabricante:document.getElementById("est-fabricante").value.trim(),dataCadastro:document.getElementById("est-data").value,
   setor:document.getElementById("est-setor").value.trim(),unidade:document.getElementById("est-unidade").value,
   quantidade:num("est-qtd"),minimo:num("est-min"),maximo:num("est-max"),valorUnitario:num("est-valor"),
-  status:document.getElementById("est-item-status").value,cor:document.getElementById("est-cor").value.trim()
+  status:document.getElementById("est-item-status").value,cor:document.getElementById("est-cor").value.trim(),fornecedor:document.getElementById("est-fornecedor").value.trim(),origem:document.getElementById("est-origem").value.trim(),senhaCadeado:document.getElementById("est-senhaCadeado").value.trim()
  };
  if(!payload.item){estoqueSetStatus("Informe a descrição do produto.","err");return;}
  if(payload.minimo>0&&payload.maximo>0&&payload.maximo<payload.minimo){estoqueSetStatus("A quantidade máxima não pode ser menor que a mínima.","err");return;}
  const normalizeStock=value=>String(value??"").normalize("NFKC").trim().toLocaleLowerCase("pt-BR");
  const otherProducts=estoqueItems.filter(item=>item.id!==editId);
  const duplicateCode=payload.etiqueta&&otherProducts.find(item=>normalizeStock(item.etiqueta)===normalizeStock(payload.etiqueta));
- if(duplicateCode){estoqueSetStatus("Código já cadastrado para "+duplicateCode.item+". Confira o produto existente.","err");return;}
+ if(duplicateCode&&(!wasEditing||normalizeStock(estoqueItems.find(item=>item.id===editId)?.etiqueta)!==normalizeStock(payload.etiqueta))){estoqueSetStatus("Código já cadastrado para "+duplicateCode.item+". Confira o produto existente.","err");return;}
  const duplicateDescription=!wasEditing&&otherProducts.find(item=>["item","marca","setor"].every(key=>normalizeStock(item[key])===normalizeStock(payload[key])));
  if(duplicateDescription&&!window.confirm("Já existe um produto com a mesma descrição, marca e setor. Deseja cadastrar outro mesmo assim?"))return;
  const existing=wasEditing?estoqueItems.find(item=>item.id===estoqueEditingId):null;
@@ -983,7 +983,7 @@ function estoqueExportSector(){
    (level==="Todos"||estoqueLevel(i)===level);
  });
  if(!items.length){estoqueSetStatus("Nenhum produto para exportar com os filtros selecionados.","err");return;}
- const fields=[["Item","item"],["Setor","setor"],["Código","etiqueta"],["Marca","marca"],["Linha","linha"],["Fabricante","fabricante"],["Data de cadastro","dataCadastro"],["Quantidade atual","quantidade"],["Unidade de medida","unidade"],["Valor unitário (R$)","valorUnitario"],["Mínimo","minimo"],["Máximo","maximo"],["Status","status"]];
+ const fields=[["Item","item"],["Setor","setor"],["Código","etiqueta"],["Marca","marca"],["Linha","linha"],["Fabricante","fabricante"],["Fornecedor","fornecedor"],["Origem","origem"],["Data de cadastro","dataCadastro"],["Quantidade atual","quantidade"],["Unidade de medida","unidade"],["Valor unitário (R$)","valorUnitario"],["Mínimo","minimo"],["Máximo","maximo"],["Status","status"]];
  // Escape text and spreadsheet formula prefixes. Numeric values are exported as decimals.
  const escape=value=>{let v=String(value??"");if(/^[\s\u0000-\u001f]*[=+@-]/.test(v)||/^[\t\r\n]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"';};
  const rows=[fields.map(([title])=>escape(title)).join(";")];
@@ -1052,6 +1052,9 @@ function estoqueView(){
    <div class="field"><label for="est-valor">Valor unitário (R$)</label><input id="est-valor" name="valorUnitario" type="number" min="0" step="0.01" value="0" disabled></div>
    <div class="field"><label for="est-item-status">Status</label><select id="est-item-status" name="status" disabled><option>Ativo</option><option>Inativo</option></select></div>
    <div class="field"><label for="est-cor">Cor / característica</label><input id="est-cor" name="cor" maxlength="80" disabled></div>
+   <div class="field"><label for="est-fornecedor">Fornecedor (opcional)</label><input id="est-fornecedor" name="fornecedor" maxlength="180" disabled></div>
+   <div class="field"><label for="est-origem">Origem do produto (opcional)</label><input id="est-origem" name="origem" maxlength="180" disabled></div>
+   <div class="field"><label for="est-senhaCadeado">Senha do cadeado (opcional)</label><input type="text" id="est-senhaCadeado" name="senhaCadeado" maxlength="80" autocomplete="off" disabled></div>
    <div class="field"><label for="est-foto">Foto do produto</label><input id="est-foto" name="foto" type="file" accept="image/jpeg,image/png,image/webp" disabled></div>
    <div class="field"><label for="est-foto-path">Referência da foto (armazenamento)</label><input id="est-foto-path" name="fotoPath" maxlength="500" disabled></div>
    <div style="grid-column:1/-1;display:flex;justify-content:flex-end;gap:8px"><button id="est-cancel" type="button" class="action-btn" hidden>Cancelar edição</button><button id="est-save" type="submit" class="action-btn primary" disabled>Salvar produto</button></div>
@@ -1067,7 +1070,7 @@ function estoqueView(){
    <div class="field"><label for="est-filter">Situação</label><select id="est-filter" disabled><option>Todos</option><option>Adequado</option><option>Crítico</option><option>Excedente</option></select></div>
    <div class="field"><label for="est-sector-filter">Setor</label><input id="est-sector-filter" disabled></div><div class="field"><label for="est-export-status">Status para exportação</label><select id="est-export-status" disabled><option>Ativo</option><option>Inativo</option><option>Todos</option></select></div>
   </div>
-  <div class="data-table-wrap"><table class="data-table"><caption>Produtos cadastrados</caption><thead><tr><th scope="col">Foto</th><th scope="col">Etiqueta</th><th scope="col">Item</th><th scope="col">Marca / Linha</th><th scope="col">Fabricante</th><th scope="col">Setor</th><th scope="col">Qtd. / Unidade</th><th scope="col">Mín. / Máx.</th><th scope="col">Alerta</th><th scope="col">Ações</th></tr></thead><tbody id="est-rows"><tr><td colspan="10" class="empty-state">Aguardando consulta autenticada. Nenhum produto fictício será exibido.</td></tr></tbody></table></div>
+  <div class="data-table-wrap"><table class="data-table"><caption>Produtos cadastrados</caption><thead><tr><th scope="col">Foto</th><th scope="col">Etiqueta</th><th scope="col">Item</th><th scope="col">Marca / Linha</th><th scope="col">Fabricante</th><th scope="col">Fornecedor</th><th scope="col">Origem</th><th scope="col">Senha do cadeado</th><th scope="col">Setor</th><th scope="col">Qtd. / Unidade</th><th scope="col">Mín. / Máx.</th><th scope="col">Alerta</th><th scope="col">Ações</th></tr></thead><tbody id="est-rows"><tr><td colspan="13" class="empty-state">Aguardando consulta autenticada. Nenhum produto fictício será exibido.</td></tr></tbody></table></div>
  </section>
  <section class="panel" style="margin-top:16px">
   <div class="section-head" style="margin-top:0"><h2>Recursos e regras de operação</h2><span>Paridade e segurança</span></div>
