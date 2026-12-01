@@ -655,6 +655,29 @@ function estoqueApplyPermissions(){
  const cancel=document.getElementById("est-cancel");if(cancel)cancel.hidden=!estoqueEditingId;
  for(const id of ["est-search","est-filter","est-sector-filter"]){const el=document.getElementById(id);if(el)el.disabled=!estoqueCan("read");}
 }
+async function estoqueRenderPhoto(cell,item){
+ const encoded=item.fotoCompactadaGzip;
+ if(typeof encoded!=="string"||!encoded||encoded.length>2*1024*1024)return;
+ try{
+  const compressed=Uint8Array.from(atob(encoded),character=>character.charCodeAt(0));
+  const photo=await documentosDecompress(compressed);
+  const header=new Uint8Array(await photo.slice(0,12).arrayBuffer());
+  const type=header[0]===255&&header[1]===216&&header[2]===255?"image/jpeg":
+   header[0]===137&&header[1]===80&&header[2]===78&&header[3]===71?"image/png":
+   String.fromCharCode(...header.slice(0,4))==="RIFF"&&String.fromCharCode(...header.slice(8,12))==="WEBP"?"image/webp":null;
+  if(!type||!cell.isConnected)return;
+  const image=document.createElement("img");
+  image.alt="Foto de "+item.item;
+  image.width=48;image.height=48;image.decoding="async";
+  image.style.objectFit="contain";
+  const url=URL.createObjectURL(new Blob([photo],{type}));
+  image.addEventListener("load",()=>{URL.revokeObjectURL(url);if(cell.isConnected)cell.replaceChildren(image);},{once:true});
+  image.addEventListener("error",()=>URL.revokeObjectURL(url),{once:true});
+  image.src=url;
+ }catch{
+  // Keep the existing filename when a legacy photo cannot be decoded.
+ }
+}
 function estoqueRenderRows(){
  const tbody=document.getElementById("est-rows");if(!tbody)return;tbody.replaceChildren();
  const term=(document.getElementById("est-search")?.value||"").trim().toLocaleLowerCase("pt-BR");
@@ -670,11 +693,13 @@ function estoqueRenderRows(){
  if(!filtered.length){const row=document.createElement("tr"),cell=document.createElement("td");cell.colSpan=10;cell.className="empty-state";cell.textContent=estoqueItems.length?"Nenhum produto corresponde aos filtros.":"Nenhum produto cadastrado.";row.append(cell);tbody.append(row);return;}
  for(const item of filtered){
   const row=document.createElement("tr");
-  const values=[item.fotoNome||"—",item.etiqueta||"—",item.item,[item.marca,item.linha].filter(Boolean).join(" / ")||"—",item.fabricante||"—",item.setor||"—",Number(item.quantidade).toLocaleString("pt-BR",{maximumFractionDigits:3})+" "+item.unidade,Number(item.minimo).toLocaleString("pt-BR",{maximumFractionDigits:3})+" / "+Number(item.maximo).toLocaleString("pt-BR",{maximumFractionDigits:3}),estoqueLevel(item)];
+  const photoCell=document.createElement("td");photoCell.textContent=item.fotoNome||"—";row.append(photoCell);
+  const values=[item.etiqueta||"—",item.item,[item.marca,item.linha].filter(Boolean).join(" / ")||"—",item.fabricante||"—",item.setor||"—",Number(item.quantidade).toLocaleString("pt-BR",{maximumFractionDigits:3})+" "+item.unidade,Number(item.minimo).toLocaleString("pt-BR",{maximumFractionDigits:3})+" / "+Number(item.maximo).toLocaleString("pt-BR",{maximumFractionDigits:3}),estoqueLevel(item)];
   for(const value of values){const cell=document.createElement("td");cell.textContent=String(value??"—");row.append(cell);}
   const actions=document.createElement("td"),wrap=document.createElement("div");wrap.className="row-actions";
   if(estoqueCan("update")){const edit=document.createElement("button");edit.type="button";edit.className="action-btn";edit.textContent="Editar";edit.addEventListener("click",()=>estoqueStartEdit(item.id));wrap.append(edit);}
   actions.append(wrap);row.append(actions);tbody.append(row);
+  void estoqueRenderPhoto(photoCell,item);
  }
 }
 function estoqueStartEdit(id){
