@@ -1222,7 +1222,7 @@ window.addEventListener("bravo:session-ended",()=>{
  empregadosApiClient=null;empregadosItems=[];empregadosRequestSequence++;empregadosRequestController?.abort();empregadosRequestController=null;empregadoEditingId=null;
  if(moduloAtual==="empregados")empregadosView();
 });
-let moradoresApiClient=null,moradoresItems=[],moradoresRequestSequence=0,moradoresRequestController=null,moradoresDetailSequence=0,moradorEditingId=null,moradoresSaving=false,moradoresLoaded=false,moradoresImportBusy=false;
+let moradoresApiClient=null,moradoresItems=[],moradoresRequestSequence=0,moradoresRequestController=null,moradoresDetailSequence=0,moradorEditingId=null,moradoresSaving=false,moradoresLoaded=false,moradoresImportBusy=false,moradoresDeleteEnabled=false;
 function moradoresCan(action){return hasBravoCapability("moradores:"+action);}
 function moradoresSetStatus(message,kind=""){const node=document.getElementById("mor-status");if(node){node.textContent=message;node.className="api-status"+(kind?" "+kind:"");}}
 function moradoresParseImport(text){
@@ -1362,6 +1362,22 @@ function moradoresPrintReport(){
  for(const values of moradoresExportRows()){const row=doc.createElement("tr");for(const value of values)add(row,"td",value);body.append(row);}
  add(doc.body,"p","SGCondo — Todos os direitos reservados.");popup.focus();
 }
+async function moradoresDelete(item){
+ const api=moradoresApiClient;
+ if(!api||!moradoresLoaded||!moradoresDeleteEnabled||!moradoresCan("delete")||moradoresSaving||moradoresImportBusy||!moradoresItems.includes(item))return;
+ if(!window.confirm("Excluir definitivamente o cadastro de "+item.nome+" (bloco "+item.bloco+", apartamento "+item.apartamento+")? Esta operação não poderá ser desfeita."))return;
+ moradoresSaving=true;moradoresApplyPermissions();moradoresRenderRows();
+ try{
+  await api.delete("/api/v1/moradores/"+encodeURIComponent(item.id));
+  if(api!==moradoresApiClient||moduloAtual!=="moradores")return;
+  moradoresResetForm();await moradoresLoad(api);
+ }catch(error){
+  if(api===moradoresApiClient&&moduloAtual==="moradores"){
+   moradoresLoaded=false;moradoresDeleteEnabled=false;moradoresItems=[];moradoresRenderRows();
+   moradoresSetStatus("Exclusão não confirmada. Consulte novamente antes de qualquer tentativa.","err");
+  }
+ }finally{if(api===moradoresApiClient){moradoresSaving=false;moradoresApplyPermissions();moradoresRenderRows();}}
+}
 function moradoresRenderRows(){
  moradoresRenderIndicators();
  for(const id of ["mor-export","mor-print"]){const el=document.getElementById(id);if(el)el.disabled=!moradoresCanExport();}
@@ -1372,6 +1388,7 @@ function moradoresRenderRows(){
   for(const value of [item.bloco,item.apartamento,item.nome,item.condicao||"Não informada"]){const cell=document.createElement("td");cell.textContent=value;row.append(cell);}
   const actions=document.createElement("td"),wrap=document.createElement("div");wrap.className="row-actions";
   if(moradoresCan("update")){const edit=document.createElement("button");edit.type="button";edit.className="action-btn";edit.textContent="Ver / editar";edit.addEventListener("click",()=>void moradoresStartEdit(item.id));wrap.append(edit);}
+  if(moradoresDeleteEnabled&&moradoresCan("delete")){const del=document.createElement("button");del.type="button";del.className="action-btn";del.textContent="Excluir";del.disabled=moradoresSaving||moradoresImportBusy;del.addEventListener("click",()=>void moradoresDelete(item));wrap.append(del);}
   actions.append(wrap);row.append(actions);tbody.append(row);
  }
 }
@@ -1381,13 +1398,14 @@ async function moradoresLoad(api){
  const condition=document.getElementById("mor-filter-condition")?.value||"";
  const params=new URLSearchParams();if(bloco)params.set("bloco",bloco);if(busca)params.set("busca",busca);if(condition)params.set("condicao",condition);
  const path="/api/v1/moradores"+(params.toString()?"?"+params.toString():"");
- moradoresLoaded=false;moradoresItems=[];moradoresRenderRows();
+ moradoresLoaded=false;moradoresDeleteEnabled=false;moradoresItems=[];moradoresRenderRows();
  moradoresSetStatus("Consultando moradores autorizados…");
  try{
   const data=await api.get(path,{signal:moradoresRequestController.signal});
   if(sequence!==moradoresRequestSequence||moduloAtual!=="moradores")return;
   if(!Array.isArray(data)||data.some(item=>!item||["id","bloco","apartamento","nome"].some(key=>typeof item[key]!=="string")))throw new Error("A API retornou uma lista de moradores inválida.");
-  moradoresItems=data;moradoresLoaded=true;moradoresRenderRows();moradoresSetStatus(data.length+" morador(es) localizado(s) · lista sem CPF/RG ou contatos","ok");
+  moradoresItems=data;moradoresLoaded=true;moradoresRenderRows();
+  if(moradoresCan("delete")){try{const flag=await api.get("/api/v1/moradores/exclusao/status",{signal:moradoresRequestController.signal});if(sequence!==moradoresRequestSequence||api!==moradoresApiClient||moduloAtual!=="moradores")return;moradoresDeleteEnabled=flag?.habilitada===true;moradoresRenderRows();}catch{if(sequence!==moradoresRequestSequence||moduloAtual!=="moradores")return;moradoresDeleteEnabled=false;}}moradoresSetStatus(data.length+" morador(es) localizado(s) · lista sem CPF/RG ou contatos","ok");
  }catch(error){
   if(error?.name==="AbortError"||sequence!==moradoresRequestSequence)return;
   moradoresLoaded=false;moradoresItems=[];moradoresRenderRows();moradoresSetStatus(error?.status===403?"Seu perfil não possui moradores:read.":error?.status===401?"Sessão expirada. Entre novamente.":(error?.message||"Não foi possível consultar moradores."),"err");
@@ -1510,10 +1528,10 @@ function moradoresView(){
   <li>A listagem da API retorna somente bloco, apartamento, nome, condição e ID; CPF/RG e contatos ficam na consulta individual autenticada.</li>
   <li>Não existe vínculo relacional com tabela de unidades nem restrição de unidade única; o sistema não presume ocupação exclusiva.</li>
   <li>CPF/RG é armazenado como texto sem validação de formato ou unicidade.</li>
-  <li>Exclusão física continua sem botão na interface; retenção e histórico de desligamento ainda precisam ser definidos.</li>
+  <li>Exclusão física somente aparece quando autorizada pelo servidor; a política de retenção e desligamento deve ser aprovada antes da ativação.</li>
   <li>O endpoint não oferece paginação e os filtros atuais não incluem e-mail, telefone ou CPF.</li>
  </ul></section>`;
- moradorEditingId=null;moradoresLoaded=false;moradoresDetailSequence++;
+ moradorEditingId=null;moradoresDeleteEnabled=false;moradoresLoaded=false;moradoresDetailSequence++;
  document.getElementById("mor-new").addEventListener("click",()=>{if(moradoresSaving||!moradoresCan("create")||!moradoresApiClient)return;moradoresResetForm();moradoresShowForm();document.getElementById("mor-bloco").focus();});
  document.getElementById("mor-form").addEventListener("submit",moradoresSave);
  document.getElementById("mor-condition").addEventListener("change",moradoresOwnerFields);
@@ -1533,7 +1551,7 @@ window.addEventListener("bravo:session-ready",event=>{
  if(moduloAtual==="moradores")void moradoresLoad(api);moradoresApplyPermissions();
 });
 window.addEventListener("bravo:session-ended",()=>{
- moradoresApiClient=null;moradoresImportBusy=false;moradoresLoaded=false;moradoresSaving=false;moradoresItems=[];moradoresRequestSequence++;moradoresDetailSequence++;moradoresRequestController?.abort();moradoresRequestController=null;moradorEditingId=null;
+ moradoresApiClient=null;moradoresDeleteEnabled=false;moradoresImportBusy=false;moradoresLoaded=false;moradoresSaving=false;moradoresItems=[];moradoresRequestSequence++;moradoresDetailSequence++;moradoresRequestController?.abort();moradoresRequestController=null;moradorEditingId=null;
  if(moduloAtual==="moradores")moradoresView();
 });
 let planoContasApiClient=null,planoContasRequestSequence=0,planoContasRequestController=null,planoContasAccounts=[],planoContasEditingId=null,planoContasSaving=false;
