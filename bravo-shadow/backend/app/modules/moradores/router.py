@@ -50,10 +50,11 @@ def list_residents(
     request: Request,
     bloco: str | None = None,
     busca: str | None = None,
+    condicao: str | None = None,
     actor: AuthenticatedPrincipal = Depends(require_capability_dependency("moradores:read")),
 ) -> list[MoradorResumo]:
     audit_resident_read(request, actor, "list")
-    return [MoradorResumo(id=item.id, bloco=item.bloco, apartamento=item.apartamento, nome=item.nome) for item in get_service(request).list(bloco=bloco, busca=busca)]
+    return [MoradorResumo(id=item.id, bloco=item.bloco, apartamento=item.apartamento, nome=item.nome, condicao=item.condicao) for item in get_service(request).list(bloco=bloco, busca=busca, condicao=condicao)]
 
 
 @router.get("/{item_id}", response_model=Morador)
