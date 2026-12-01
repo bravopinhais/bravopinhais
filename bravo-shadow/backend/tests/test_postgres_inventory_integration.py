@@ -695,6 +695,15 @@ def test_hosted_cadastro_permissions_and_audit_rollback(postgres_inventory_datab
             CREATE POLICY hosted_finance_baseline_read ON bravo_shadow.financeiro
                 FOR SELECT TO bravo_shadow_auth_preview USING (true);
         """, prepare=False)
+        if domain == "moradores":
+            # O Supabase hospedado já possui estes campos legados; reproduzir
+            # a estrutura exclusivamente na fixture descartável protegida.
+            connection.execute("""
+                ALTER TABLE bravo_shadow.moradores
+                    ADD COLUMN IF NOT EXISTS condicao text NOT NULL DEFAULT '',
+                    ADD COLUMN IF NOT EXISTS proprietario_nome text NOT NULL DEFAULT '',
+                    ADD COLUMN IF NOT EXISTS proprietario_tel text NOT NULL DEFAULT '';
+            """, prepare=False)
         if domain == "financeiro":
             sql = (docs / "sql-financeiro-metadados-revisao.sql").read_text(encoding="utf-8")
             assert sql.rstrip().endswith("ROLLBACK;")
