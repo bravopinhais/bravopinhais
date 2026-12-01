@@ -2971,28 +2971,31 @@ function relatoriosView(){
 window.addEventListener("bravo:session-ready",event=>{const api=event.detail?.api;if(!api||typeof api.get!=="function")return;relatoriosApiClient=api;if(moduloAtual==="relatorios")void loadDre(api);});
 window.addEventListener("bravo:session-ended",()=>{relatoriosApiClient=null;relatoriosRequestSequence+=1;relatoriosRequestController?.abort();relatoriosRequestController=null;if(moduloAtual==="relatorios")relatoriosView();});
 
-let documentosApiClient=null,documentosRequestSequence=0,documentosRequestController=null,documentosCategorySequence=0,documentosCategoryController=null,documentosDownloadSequence=0,documentosDownloadController=null,documentosItems=[],documentosCategories=[],documentosEditingId=null,documentosEditingCategoryId=null,documentosEditingFolder="Geral",documentosCategoryTouched=false;
+let documentosApiClient=null,documentosRequestSequence=0,documentosRequestController=null,documentosCategorySequence=0,documentosCategoryController=null,documentosDownloadSequence=0,documentosDownloadController=null,documentosItems=[],documentosCategories=[],documentosEditingId=null,documentosEditingCategoryId=null,documentosEditingFolder="Geral",documentosCategoryTouched=false,documentosLoaded=false;
 const DOCUMENTOS_MAX_BYTES=5*1024*1024;
 const DOCUMENTOS_ALLOWED_EXTENSIONS=new Set(["pdf","png","jpg","jpeg","gif","webp","txt","csv","doc","docx","xls","xlsx","odt","ods"]);
 function documentosSetStatus(message,kind=""){const node=document.getElementById("documentos-status");if(node){node.textContent=message;node.className="api-status"+(kind?" "+kind:"");}}
 function documentosApplyPermissions(){
  const read=hasBravoCapability("documentos:read"),create=hasBravoCapability("documentos:create"),update=hasBravoCapability("documentos:update");
  const form=document.getElementById("documentos-form");if(form)form.querySelectorAll("input,select,button").forEach(el=>{if(el.type==="reset")el.disabled=!(create||update);else if(el.type==="submit")el.disabled=!(create||update)||!documentosApiClient;else el.disabled=!(create||update);});
- const search=document.getElementById("documentos-search"),filter=document.getElementById("documentos-filter-folder");if(search)search.disabled=!read;if(filter)filter.disabled=!read;
+ const search=document.getElementById("documentos-search"),filter=document.getElementById("documentos-filter-folder");if(search)search.disabled=!read;if(filter)filter.disabled=!read;const format=document.getElementById("documentos-filter-format"),clear=document.getElementById("documentos-filter-clear");if(format)format.disabled=!read;if(clear)clear.disabled=!read;
 }
 function documentosValidateMetadata(items){
  if(!Array.isArray(items)||!items.every(item=>item&&typeof item.id==="string"&&typeof item.pasta==="string"&&(item.categoriaId===null||typeof item.categoriaId==="string")&&typeof item.titulo==="string"&&typeof item.nomeArquivo==="string"))throw new Error("A lista de documentos retornou dados inválidos.");
  return items;
 }
+function documentosFormat(item){const parts=item.nomeArquivo.split(".");return parts.length>1?parts.pop().toUpperCase():"Sem extensão";}
 function documentosRenderRows(){
  const tbody=document.getElementById("documentos-rows"),count=document.getElementById("documentos-count");if(!tbody)return;
  const query=(document.getElementById("documentos-search")?.value||"").trim().toLocaleLowerCase("pt-BR"),folder=document.getElementById("documentos-filter-folder")?.value||"";
- const visible=documentosItems.filter(item=>(!folder||item.pasta===folder)&&(!query||[item.titulo,item.pasta,item.nomeArquivo].some(value=>value.toLocaleLowerCase("pt-BR").includes(query))));
- tbody.replaceChildren();if(count)count.textContent=visible.length+" de "+documentosItems.length+" documento(s)";
- if(!visible.length){const row=document.createElement("tr"),cell=document.createElement("td");cell.colSpan=5;cell.className="empty-state";cell.textContent="Nenhum documento corresponde aos filtros.";row.append(cell);tbody.append(row);return;}
+ const format=document.getElementById("documentos-filter-format")?.value||"";
+ const visible=documentosItems.filter(item=>(!format||documentosFormat(item)===format)&&(!folder||item.pasta===folder)&&(!query||[item.titulo,item.pasta,item.nomeArquivo].some(value=>value.toLocaleLowerCase("pt-BR").includes(query))));
+ tbody.replaceChildren();if(count)count.textContent=documentosLoaded?visible.length+" de "+documentosItems.length+" documento(s)":"Aguardando consulta";
+ const stats={total:documentosItems.length,pastas:new Set(documentosItems.map(item=>item.pasta)).size,pdf:documentosItems.filter(item=>documentosFormat(item)==="PDF").length,other:documentosItems.filter(item=>documentosFormat(item)!=="PDF").length};for(const [key,value] of Object.entries(stats)){const node=document.getElementById("doc-stat-"+key);if(node)node.textContent=documentosLoaded?String(value):"—";}
+ if(!visible.length){const row=document.createElement("tr"),cell=document.createElement("td");cell.colSpan=5;cell.className="empty-state";cell.textContent=documentosLoaded?"Nenhum documento corresponde aos filtros.":"Lista indisponível ou em carregamento.";row.append(cell);tbody.append(row);return;}
  for(const item of visible){
   const row=document.createElement("tr");
-  for(const value of [item.pasta,item.titulo,item.nomeArquivo,"Gzip"]){const cell=document.createElement("td");cell.textContent=value;row.append(cell);}
+  for(const value of [item.pasta,item.titulo,item.nomeArquivo,documentosFormat(item)]){const cell=document.createElement("td");cell.textContent=value;row.append(cell);}
   const actions=document.createElement("td"),download=document.createElement("button");download.type="button";download.className="action-btn";download.textContent="Baixar";download.disabled=!hasBravoCapability("documentos:read");download.addEventListener("click",()=>{if(documentosApiClient)void documentosDownload(item.id,documentosApiClient);});actions.append(download);
   if(/\.pdf$/i.test(item.nomeArquivo)){
    const preview=document.createElement("button");
@@ -3016,11 +3019,12 @@ function documentosRenderRows(){
 function documentosRenderCategories(){
  const select=document.getElementById("documentos-folder"),filter=document.getElementById("documentos-filter-folder"),current=select?.value||"",selected=filter?.value||"";
  if(select){select.replaceChildren(new Option("Geral (sem categoria)",""));for(const category of documentosCategories)select.add(new Option(category.nome,category.id));if(documentosCategories.some(category=>category.id===current))select.value=current;}
+ const formats=document.getElementById("documentos-filter-format"),formatSelected=formats?.value||"";if(formats){formats.replaceChildren(new Option("Todos os formatos",""));for(const format of [...new Set(documentosItems.map(documentosFormat))].sort())formats.add(new Option(format,format));if(Array.from(formats.options).some(option=>option.value===formatSelected))formats.value=formatSelected;}
  if(filter){filter.replaceChildren(new Option("Todas as pastas",""));const folders=[...new Set(documentosItems.map(item=>item.pasta))].sort((a,b)=>a.localeCompare(b,"pt-BR"));for(const folder of folders)filter.add(new Option(folder,folder));if(folders.includes(selected))filter.value=selected;}
 }
 async function documentosLoad(api){
- const sequence=++documentosRequestSequence;documentosRequestController?.abort();documentosRequestController=new AbortController();documentosSetStatus("Consultando documentos com documentos:read…");
- try{const items=await api.get("/api/v1/documentos",{signal:documentosRequestController.signal});if(sequence!==documentosRequestSequence||moduloAtual!=="documentos")return;documentosItems=documentosValidateMetadata(items);documentosRenderCategories();documentosRenderRows();documentosSetStatus("Lista atualizada. O conteúdo só é consultado ao baixar.","ok");}
+ const sequence=++documentosRequestSequence;documentosRequestController?.abort();documentosRequestController=new AbortController();documentosLoaded=false;documentosItems=[];documentosRenderRows();documentosSetStatus("Consultando documentos autorizados…");
+ try{const items=await api.get("/api/v1/documentos",{signal:documentosRequestController.signal});if(sequence!==documentosRequestSequence||moduloAtual!=="documentos")return;if(api!==documentosApiClient)return;documentosItems=documentosValidateMetadata(items);documentosLoaded=true;documentosRenderCategories();documentosRenderRows();documentosSetStatus("Lista atualizada. O conteúdo só é consultado ao baixar.","ok");}
  catch(error){if(error?.name==="AbortError"||sequence!==documentosRequestSequence)return;documentosSetStatus(error?.status===403?"Seu perfil não possui documentos:read.":error?.status===401?"Sessão expirada. Entre novamente.":(error?.message||"Não foi possível consultar documentos."),"err");}
 }
 async function documentosLoadCategories(api){
@@ -3102,12 +3106,18 @@ async function documentosDownload(id,api,preview=false){
  }
 }
 window.addEventListener("bravo:session-ready",event=>{const api=event.detail?.api;if(!api||typeof api.get!=="function")return;documentosApiClient=api;documentosApplyPermissions();if(moduloAtual==="documentos"){void documentosLoad(api);void documentosLoadCategories(api);}});
-window.addEventListener("bravo:session-ended",()=>{const preview=document.getElementById("documentos-preview");if(preview?.open)preview.close();documentosApiClient=null;documentosRequestSequence++;documentosCategorySequence++;documentosDownloadSequence++;documentosRequestController?.abort();documentosCategoryController?.abort();documentosDownloadController?.abort();documentosRequestController=null;documentosCategoryController=null;documentosDownloadController=null;documentosItems=[];documentosCategories=[];documentosEditingId=null;documentosEditingCategoryId=null;documentosEditingFolder="Geral";documentosCategoryTouched=false;if(moduloAtual==="documentos")documentosView();});
+window.addEventListener("bravo:session-ended",()=>{const preview=document.getElementById("documentos-preview");if(preview?.open)preview.close();documentosApiClient=null;documentosRequestSequence++;documentosCategorySequence++;documentosDownloadSequence++;documentosRequestController?.abort();documentosCategoryController?.abort();documentosDownloadController?.abort();documentosRequestController=null;documentosCategoryController=null;documentosDownloadController=null;documentosItems=[];documentosLoaded=false;documentosCategories=[];documentosEditingId=null;documentosEditingCategoryId=null;documentosEditingFolder="Geral";documentosCategoryTouched=false;if(moduloAtual==="documentos")documentosView();});
 function documentosView(){
  const view=document.getElementById("view");
  view.innerHTML=`<section class="panel">
-  <div class="api-toolbar"><div><strong style="font-size:13px">Gestão de documentos</strong><div class="api-status" id="documentos-status" role="status" aria-live="polite">Aguardando sessão Google e API Shadow</div></div><span class="tag">Gzip · limite 5 MiB</span></div>
+  <div class="api-toolbar"><div><strong style="font-size:13px">Gestão de documentos</strong><div class="api-status" id="documentos-status" role="status" aria-live="polite">Aguardando sessão Google e API Shadow</div></div><span class="tag">Acesso privado · até 5 MiB</span></div>
   <div class="notice" style="margin:16px 0 18px"><div class="notice-icon">▧</div><div><strong>Arquivos organizados por pasta</strong><p>O conteúdo Gzip é enviado somente após validação local de tamanho/formato e validação novamente no backend. A listagem transfere metadados; o conteúdo só é consultado ao baixar.</p></div></div>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:12px;margin:16px 0" aria-label="Indicadores de documentos">
+   <div class="metric"><div class="metric-label">Documentos</div><div class="metric-value" id="doc-stat-total">—</div></div>
+   <div class="metric"><div class="metric-label">Pastas com arquivos</div><div class="metric-value" id="doc-stat-pastas">—</div></div>
+   <div class="metric"><div class="metric-label">PDFs</div><div class="metric-value" id="doc-stat-pdf">—</div></div>
+   <div class="metric"><div class="metric-label">Outros formatos</div><div class="metric-value" id="doc-stat-other">—</div></div>
+  </div>
   <div class="section-head"><h2>Inserir ou substituir documento</h2><span>Cadastro documental</span></div>
   <form class="api-form" id="documentos-form">
    <div class="field"><label for="documentos-folder">Pasta / categoria</label><select id="documentos-folder" name="categoriaId" disabled><option value="">Geral (sem categoria)</option></select></div>
@@ -3124,7 +3134,7 @@ function documentosView(){
    <p data-pdf-status role="status" aria-live="polite"></p>
   </dialog>
   <div class="section-head" style="margin-top:24px"><h2>Documentos cadastrados</h2><span id="documentos-count">Aguardando API</span></div>
-  <div class="api-toolbar"><input id="documentos-search" type="search" placeholder="Buscar por título, pasta ou nome do arquivo" aria-label="Buscar documentos" disabled><select id="documentos-filter-folder" aria-label="Filtrar por pasta" disabled><option value="">Todas as pastas</option></select></div>
+  <div class="api-toolbar"><input id="documentos-search" type="search" placeholder="Buscar por título, pasta ou nome do arquivo" aria-label="Buscar documentos" disabled><select id="documentos-filter-folder" aria-label="Filtrar por pasta" disabled><option value="">Todas as pastas</option></select><select id="documentos-filter-format" aria-label="Filtrar por formato" disabled><option value="">Todos os formatos</option></select><button type="button" id="documentos-filter-clear" class="btn-secondary" disabled>Limpar filtros</button></div>
   <div class="table-wrap"><table><thead><tr><th>Pasta</th><th>Título</th><th>Arquivo original</th><th>Formato</th><th>Ações</th></tr></thead><tbody id="documentos-rows"><tr><td colspan="5" class="empty-state">A lista será carregada após a conexão segura com a API.</td></tr></tbody></table></div>
   <div class="notice" style="margin-top:16px"><div class="notice-icon">ⓘ</div><div><strong>Limites preservados nesta etapa</strong><p>Use o ícone de olho para visualizar PDFs ou Baixar para salvar o arquivo.</p></div></div>
  </section>`;
@@ -3132,6 +3142,8 @@ function documentosView(){
  document.getElementById("documentos-form")?.addEventListener("reset",()=>{documentosEditingId=null;documentosEditingCategoryId=null;documentosEditingFolder="Geral";documentosCategoryTouched=false;setTimeout(()=>{const button=document.getElementById("documentos-save");if(button)button.textContent="Salvar documento";},0);});
  document.getElementById("documentos-search")?.addEventListener("input",documentosRenderRows);
  document.getElementById("documentos-filter-folder")?.addEventListener("change",documentosRenderRows);
+ document.getElementById("documentos-filter-format")?.addEventListener("change",documentosRenderRows);
+ document.getElementById("documentos-filter-clear")?.addEventListener("click",()=>{for(const id of ["documentos-search","documentos-filter-folder","documentos-filter-format"])document.getElementById(id).value="";documentosRenderRows();});
  document.getElementById("documentos-folder")?.addEventListener("change",()=>{documentosCategoryTouched=true;});
  documentosRenderCategories();documentosRenderRows();documentosApplyPermissions();
  if(documentosApiClient){void documentosLoad(documentosApiClient);void documentosLoadCategories(documentosApiClient);}
