@@ -2971,14 +2971,14 @@ function relatoriosView(){
 window.addEventListener("bravo:session-ready",event=>{const api=event.detail?.api;if(!api||typeof api.get!=="function")return;relatoriosApiClient=api;if(moduloAtual==="relatorios")void loadDre(api);});
 window.addEventListener("bravo:session-ended",()=>{relatoriosApiClient=null;relatoriosRequestSequence+=1;relatoriosRequestController?.abort();relatoriosRequestController=null;if(moduloAtual==="relatorios")relatoriosView();});
 
-let documentosApiClient=null,documentosRequestSequence=0,documentosRequestController=null,documentosCategorySequence=0,documentosCategoryController=null,documentosDownloadSequence=0,documentosDownloadController=null,documentosItems=[],documentosCategories=[],documentosEditingId=null,documentosEditingCategoryId=null,documentosEditingFolder="Geral",documentosCategoryTouched=false,documentosLoaded=false,documentosSaving=false;
+let documentosApiClient=null,documentosRequestSequence=0,documentosRequestController=null,documentosCategorySequence=0,documentosCategoryController=null,documentosDownloadSequence=0,documentosDownloadController=null,documentosItems=[],documentosCategories=[],documentosEditingId=null,documentosEditingCategoryId=null,documentosEditingFolder="Geral",documentosCategoryTouched=false,documentosLoaded=false,documentosSaving=false,documentosMetadataOnly=false;
 const DOCUMENTOS_MAX_BYTES=5*1024*1024;
 const DOCUMENTOS_ALLOWED_EXTENSIONS=new Set(["pdf","png","jpg","jpeg","gif","webp","txt","csv","doc","docx","xls","xlsx","odt","ods"]);
 function documentosSetStatus(message,kind=""){const node=document.getElementById("documentos-status");if(node){node.textContent=message;node.className="api-status"+(kind?" "+kind:"");}}
 function documentosApplyPermissions(){
  const read=hasBravoCapability("documentos:read"),create=hasBravoCapability("documentos:create"),update=hasBravoCapability("documentos:update");
- const form=document.getElementById("documentos-form"),allowed=!!documentosApiClient&&!documentosSaving&&(documentosEditingId?update:create);
- if(form)form.querySelectorAll("input,select,button").forEach(el=>{el.disabled=el.id==="documentos-cancel"?documentosSaving:!allowed;});
+ const form=document.getElementById("documentos-form"),allowed=!!documentosApiClient&&!documentosSaving&&(documentosEditingId?(update&&(!documentosMetadataOnly||read)):create);
+ if(form)form.querySelectorAll("input,select,button").forEach(el=>{el.disabled=el.id==="documentos-cancel"?documentosSaving:!allowed||(el.name==="arquivo"&&documentosMetadataOnly);});
  const newButton=document.getElementById("documentos-new");if(newButton)newButton.disabled=!documentosApiClient||!create||documentosSaving;
  const search=document.getElementById("documentos-search"),filter=document.getElementById("documentos-filter-folder");if(search)search.disabled=!read;if(filter)filter.disabled=!read;const format=document.getElementById("documentos-filter-format"),clear=document.getElementById("documentos-filter-clear");if(format)format.disabled=!read;if(clear)clear.disabled=!read;
 }
@@ -3014,13 +3014,13 @@ function documentosRenderRows(){
    });
    actions.prepend(preview);
   }
-  if(hasBravoCapability("documentos:update")){const edit=document.createElement("button");edit.type="button";edit.className="action-btn";edit.textContent="Substituir";edit.addEventListener("click",()=>documentosStartReplacement(item));actions.append(edit);}
+  if(hasBravoCapability("documentos:update")&&hasBravoCapability("documentos:read")){for(const [label,metadata] of [["Editar informações",true],["Substituir arquivo",false]]){const edit=document.createElement("button");edit.type="button";edit.className="action-btn";edit.textContent=label;edit.addEventListener("click",()=>documentosStartReplacement(item,metadata));actions.append(edit);}}
   row.append(actions);tbody.append(row);
  }
 }
 function documentosRenderCategories(){
  const select=document.getElementById("documentos-folder"),filter=document.getElementById("documentos-filter-folder"),current=select?.value||"",selected=filter?.value||"";
- if(select){select.replaceChildren(new Option("Geral (sem categoria)",""));for(const category of documentosCategories)select.add(new Option(category.nome,category.id));if(documentosCategories.some(category=>category.id===current))select.value=current;}
+ if(select){select.replaceChildren(new Option("Geral (sem categoria)",""));for(const category of documentosCategories)select.add(new Option(category.nome,category.id));if(current&&documentosEditingCategoryId===current&&!documentosCategories.some(category=>category.id===current))select.add(new Option(documentosEditingFolder,current));if(Array.from(select.options).some(option=>option.value===current))select.value=current;}
  const formats=document.getElementById("documentos-filter-format"),formatSelected=formats?.value||"";if(formats){formats.replaceChildren(new Option("Todos os formatos",""));for(const format of [...new Set(documentosItems.map(documentosFormat))].sort())formats.add(new Option(format,format));if(Array.from(formats.options).some(option=>option.value===formatSelected))formats.value=formatSelected;}
  if(filter){filter.replaceChildren(new Option("Todas as pastas",""));const folders=[...new Set(documentosItems.map(item=>item.pasta))].sort((a,b)=>a.localeCompare(b,"pt-BR"));for(const folder of folders)filter.add(new Option(folder,folder));if(folders.includes(selected))filter.value=selected;}
 }
@@ -3035,13 +3035,13 @@ async function documentosLoadCategories(api){
  catch(error){if(error?.name==="AbortError"||sequence!==documentosCategorySequence)return;documentosSetStatus("Pastas indisponíveis: "+(error?.message||"falha de consulta"),"err");}
 }
 function documentosShowForm(){const form=document.getElementById("documentos-form");if(!form)return;form.hidden=false;form.style.display="";documentosApplyPermissions();form.scrollIntoView({behavior:"smooth",block:"start"});}
-function documentosStartReplacement(item){
- if(documentosSaving||!documentosApiClient||!hasBravoCapability("documentos:update")||!documentosItems.includes(item))return;documentosEditingId=item.id;documentosEditingCategoryId=item.categoriaId||null;documentosEditingFolder=item.pasta;documentosCategoryTouched=false;const form=document.getElementById("documentos-form");if(!form)return;
+function documentosStartReplacement(item,metadata=false){
+ if(documentosSaving||!documentosApiClient||!hasBravoCapability("documentos:update")||!hasBravoCapability("documentos:read")||!documentosItems.includes(item))return;documentosMetadataOnly=metadata;documentosEditingId=item.id;documentosEditingCategoryId=item.categoriaId||null;documentosEditingFolder=item.pasta;documentosCategoryTouched=false;const form=document.getElementById("documentos-form");if(!form)return;
  if(item.categoriaId&&!Array.from(form.elements.categoriaId.options).some(option=>option.value===item.categoriaId))form.elements.categoriaId.add(new Option(item.pasta,item.categoriaId));
- form.elements.titulo.value=item.titulo;form.elements.categoriaId.value=item.categoriaId||"";form.elements.arquivo.value="";form.querySelector('[type="submit"]').textContent="Substituir documento";
- documentosSetStatus("Substituição selecionada: escolha o novo arquivo. O original permanece salvo até a confirmação da API.");documentosShowForm();
+ form.elements.titulo.value=item.titulo;form.elements.categoriaId.value=item.categoriaId||"";form.elements.arquivo.value="";form.querySelector('[type="submit"]').textContent=metadata?"Salvar informações":"Substituir documento";const field=document.getElementById("documentos-file-field");field.hidden=metadata;field.style.display=metadata?"none":"";
+ documentosSetStatus(metadata?"Edite o título ou a pasta. O arquivo original será preservado.":"Substituição selecionada: escolha o novo arquivo. O original permanece salvo até a confirmação da API.");documentosShowForm();
 }
-function documentosResetForm(){documentosEditingId=null;documentosEditingCategoryId=null;documentosEditingFolder="Geral";documentosCategoryTouched=false;const form=document.getElementById("documentos-form");if(!form)return;form.reset();form.hidden=true;form.style.display="none";const button=form.querySelector('[type="submit"]');if(button)button.textContent="Salvar documento";documentosApplyPermissions();}
+function documentosResetForm(){documentosMetadataOnly=false;documentosEditingId=null;documentosEditingCategoryId=null;documentosEditingFolder="Geral";documentosCategoryTouched=false;const form=document.getElementById("documentos-form");if(!form)return;form.reset();const field=document.getElementById("documentos-file-field");if(field){field.hidden=false;field.style.display="";}form.hidden=true;form.style.display="none";const button=form.querySelector('[type="submit"]');if(button)button.textContent="Salvar documento";documentosApplyPermissions();}
 function documentosBytesToBase64(bytes){let binary="";for(let offset=0;offset<bytes.length;offset+=0x8000)binary+=String.fromCharCode(...bytes.subarray(offset,Math.min(offset+0x8000,bytes.length)));return btoa(binary);}
 async function documentosCompress(file){
  if(!(file instanceof File)||!file.size)throw new Error("Selecione um arquivo que não esteja vazio.");
@@ -3053,19 +3053,19 @@ async function documentosCompress(file){
  return documentosBytesToBase64(new Uint8Array(compressed));
 }
 async function documentosSubmit(event){
- event.preventDefault();const form=event.currentTarget,api=documentosApiClient;if(!api||documentosSaving)return;const editId=documentosEditingId,editing=Boolean(editId),capability=editing?"documentos:update":"documentos:create";
- if(!hasBravoCapability(capability)){documentosSetStatus("Seu perfil não possui "+capability+".","err");return;}
- const file=form.elements.arquivo.files?.[0];if(!file){documentosSetStatus("Selecione o arquivo original. Para substituir, escolha o novo arquivo antes de salvar.","err");return;}
+ event.preventDefault();const form=event.currentTarget,api=documentosApiClient;if(!api||documentosSaving)return;const editId=documentosEditingId,editing=Boolean(editId),metadata=editing&&documentosMetadataOnly,capability=editing?"documentos:update":"documentos:create";
+ if(!hasBravoCapability(capability)||(metadata&&!hasBravoCapability("documentos:read"))){documentosSetStatus("Seu perfil não possui "+capability+".","err");return;}
+ const file=form.elements.arquivo.files?.[0];if(!metadata&&!file){documentosSetStatus("Selecione o arquivo original. Para substituir, escolha o novo arquivo antes de salvar.","err");return;}
  documentosSaving=true;documentosApplyPermissions();
  try{
   const selectedCategoryId=form.elements.categoriaId.value||null,categoriaId=editing&&!documentosCategoryTouched?documentosEditingCategoryId:selectedCategoryId,category=documentosCategories.find(item=>item.id===categoriaId);
   const pasta=category?.nome||(editing&&!documentosCategoryTouched?documentosEditingFolder:"Geral");
-  const payload={pasta,categoriaId,titulo:form.elements.titulo.value.trim(),nomeArquivo:file.name,arquivoCompactadoGzip:await documentosCompress(file)};
-  if(api!==documentosApiClient||moduloAtual!=="documentos"||document.getElementById("documentos-form")!==form||!hasBravoCapability(capability))return;
-  const result=editing?await api.put("/api/v1/documentos/"+encodeURIComponent(editId),payload):await api.post("/api/v1/documentos",payload);
+  const payload={pasta,categoriaId,titulo:form.elements.titulo.value.trim()};if(!metadata){payload.nomeArquivo=file.name;payload.arquivoCompactadoGzip=await documentosCompress(file);}
+  if(api!==documentosApiClient||moduloAtual!=="documentos"||document.getElementById("documentos-form")!==form||!hasBravoCapability(capability)||(metadata&&!hasBravoCapability("documentos:read")))return;
+  const result=metadata?await api.put("/api/v1/documentos/"+encodeURIComponent(editId)+"/metadados",payload):editing?await api.put("/api/v1/documentos/"+encodeURIComponent(editId),payload):await api.post("/api/v1/documentos",payload);
   if(api!==documentosApiClient||moduloAtual!=="documentos"||document.getElementById("documentos-form")!==form)return;
-  if(!result||typeof result.id!=="string")throw new Error("A API não confirmou o cadastro do documento.");
-  documentosResetForm();documentosSetStatus(editing?"Documento substituído com sucesso.":"Documento cadastrado com sucesso.","ok");await documentosLoad(api);
+  if(!metadata&&(!result||typeof result.id!=="string"))throw new Error("A API não confirmou o cadastro do documento.");
+  documentosResetForm();await documentosLoad(api);if(api===documentosApiClient&&moduloAtual==="documentos"&&documentosLoaded)documentosSetStatus(metadata?"Informações salvas. Arquivo original preservado.":editing?"Documento substituído com sucesso.":"Documento cadastrado com sucesso.","ok");
  }catch(error){if(api===documentosApiClient&&moduloAtual==="documentos"&&document.getElementById("documentos-form")===form)documentosSetStatus(error?.status===403?"Seu perfil não possui a permissão necessária.":error?.status===401?"Sessão expirada. Entre novamente.":(error?.message||"Não foi possível salvar o documento."),"err");}
  finally{if(api===documentosApiClient){documentosSaving=false;documentosApplyPermissions();}}
 }
@@ -3111,7 +3111,7 @@ async function documentosDownload(id,api,preview=false){
  }
 }
 window.addEventListener("bravo:session-ready",event=>{const api=event.detail?.api;if(!api||typeof api.get!=="function")return;documentosApiClient=api;documentosApplyPermissions();if(moduloAtual==="documentos"){void documentosLoad(api);void documentosLoadCategories(api);}});
-window.addEventListener("bravo:session-ended",()=>{const preview=document.getElementById("documentos-preview");if(preview?.open)preview.close();documentosApiClient=null;documentosSaving=false;documentosRequestSequence++;documentosCategorySequence++;documentosDownloadSequence++;documentosRequestController?.abort();documentosCategoryController?.abort();documentosDownloadController?.abort();documentosRequestController=null;documentosCategoryController=null;documentosDownloadController=null;documentosItems=[];documentosLoaded=false;documentosCategories=[];documentosEditingId=null;documentosEditingCategoryId=null;documentosEditingFolder="Geral";documentosCategoryTouched=false;if(moduloAtual==="documentos")documentosView();});
+window.addEventListener("bravo:session-ended",()=>{const preview=document.getElementById("documentos-preview");if(preview?.open)preview.close();documentosApiClient=null;documentosSaving=false;documentosMetadataOnly=false;documentosRequestSequence++;documentosCategorySequence++;documentosDownloadSequence++;documentosRequestController?.abort();documentosCategoryController?.abort();documentosDownloadController?.abort();documentosRequestController=null;documentosCategoryController=null;documentosDownloadController=null;documentosItems=[];documentosLoaded=false;documentosCategories=[];documentosEditingId=null;documentosEditingCategoryId=null;documentosEditingFolder="Geral";documentosCategoryTouched=false;if(moduloAtual==="documentos")documentosView();});
 function documentosView(){
  const view=document.getElementById("view");
  view.innerHTML=`<section class="panel">
@@ -3127,7 +3127,7 @@ function documentosView(){
   <form class="api-form" id="documentos-form" hidden style="display:none;margin-bottom:18px">
    <div class="field"><label for="documentos-folder">Pasta / categoria</label><select id="documentos-folder" name="categoriaId" disabled><option value="">Geral (sem categoria)</option></select></div>
    <div class="field"><label for="documentos-title">Título do documento</label><input id="documentos-title" name="titulo" maxlength="200" required placeholder="Ex.: Ata de assembleia — novembro/2026" disabled></div>
-   <div class="field"><label for="documentos-file">Arquivo original (até 5 MiB)</label><input id="documentos-file" name="arquivo" type="file" accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.txt,.csv,.doc,.docx,.xls,.xlsx,.odt,.ods" disabled><p class="form-hint">PDF, imagens, texto/CSV e documentos Office/LibreOffice. Ao substituir, o arquivo anterior permanece salvo até a confirmação da API.</p></div>
+   <div class="field" id="documentos-file-field"><label for="documentos-file">Arquivo original (até 5 MiB)</label><input id="documentos-file" name="arquivo" type="file" accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.txt,.csv,.doc,.docx,.xls,.xlsx,.odt,.ods" disabled><p class="form-hint">PDF, imagens, texto/CSV e documentos Office/LibreOffice. Ao substituir, o arquivo anterior permanece salvo até a confirmação da API.</p></div>
    <div class="api-actions"><button id="documentos-save" type="submit" class="btn-primary" disabled>Salvar documento</button><button id="documentos-cancel" type="button" class="btn-secondary" disabled>Cancelar</button></div>
   </form>
   <dialog id="documentos-preview" aria-label="Visualizar PDF" style="width:min(92vw,960px);max-width:92vw;background:var(--s2);color:inherit;border:1px solid var(--line);border-radius:12px">
