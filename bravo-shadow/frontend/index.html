@@ -729,10 +729,10 @@ function estoqueApplyPermissions(){
  const allowed=estoqueCan(estoqueEditingId?"update":"create");
  const scanCode=document.getElementById("est-scan-code");if(scanCode)scanCode.disabled=!estoqueApiClient||!allowed;
  const scanSearch=document.getElementById("est-scan-search");if(scanSearch)scanSearch.disabled=!estoqueApiClient||!estoqueCan("read");
- form.querySelectorAll("input,select").forEach(input=>{input.disabled=!allowed||input.type==="file";});
+ form.querySelectorAll("input,select").forEach(input=>{input.disabled=!allowed||estoqueSaving;});
  const photoPath=document.getElementById("est-foto-path");if(photoPath)photoPath.disabled=true;
- const save=document.getElementById("est-save");if(save){save.disabled=!allowed;save.textContent=estoqueEditingId?"Salvar alterações":"Salvar produto";}
- const cancel=document.getElementById("est-cancel");if(cancel)cancel.hidden=!estoqueEditingId;
+ const save=document.getElementById("est-save");if(save){save.disabled=!allowed||estoqueSaving;save.textContent=estoqueEditingId?"Salvar alterações":"Salvar produto";}
+ const cancel=document.getElementById("est-cancel");if(cancel){cancel.hidden=!estoqueEditingId;cancel.disabled=estoqueSaving;}
  for(const id of ["est-search","est-filter","est-sector-filter"]){const el=document.getElementById(id);if(el)el.disabled=!estoqueCan("read");}
 }
 async function estoqueRenderPhoto(cell,item){
@@ -784,6 +784,7 @@ function estoqueRenderRows(){
  }
 }
 function estoqueStartEdit(id){
+ if(estoqueSaving)return;
  const item=estoqueItems.find(entry=>entry.id===id);if(!item||!estoqueCan("update"))return;
  estoqueEditingId=id;
  const values={item:item.item,etiqueta:item.etiqueta,marca:item.marca,linha:item.linha,fabricante:item.fabricante,dataCadastro:item.dataCadastro,setor:item.setor,unidade:item.unidade,quantidade:item.quantidade,minimo:item.minimo,maximo:item.maximo,valorUnitario:item.valorUnitario,status:item.status,cor:item.cor,fotoPath:item.fotoPath};
@@ -813,9 +814,27 @@ async function estoqueLoad(api){
   estoqueItems=[];estoqueRenderRows();estoqueSetStatus(error?.status===403?"Seu perfil não possui estoque:read.":error?.status===401?"Sessão expirada. Entre novamente.":(error?.message||"Não foi possível consultar o estoque."),"err");
  }
 }
+async function estoquePreparePhoto(file){
+ if(!["image/jpeg","image/png","image/webp"].includes(file.type)||file.size>10*1024*1024)throw new Error("Selecione uma imagem JPEG, PNG ou WebP de até 10 MB.");
+ if(typeof createImageBitmap!=="function"||typeof CompressionStream!=="function")throw new Error("Este navegador não suporta a preparação de fotos. Atualize o navegador.");
+ const bitmap=await createImageBitmap(file);
+ try{
+  if(!bitmap.width||!bitmap.height||bitmap.width*bitmap.height>40000000)throw new Error("Dimensões da imagem excedem o limite permitido.");
+  const scale=Math.min(1,1200/Math.max(bitmap.width,bitmap.height));
+  const canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+  const ctx=canvas.getContext("2d");if(!ctx)throw new Error("Não foi possível preparar a imagem.");
+  ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+  const image=await new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(new Error("Falha ao converter a foto.")),"image/jpeg",0.8));
+  const compressed=new Uint8Array(await new Response(image.stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer());
+  const encoded=documentosBytesToBase64(compressed);
+  if(encoded.length>1024*1024)throw new Error("A foto continua muito grande. Escolha uma imagem menor.");
+  return {fotoNome:(file.name.replace(/\.[^.]+$/,"").slice(0,100)||"produto")+".jpg",fotoCompactadaGzip:encoded,fotoPath:""};
+ }finally{bitmap.close();}
+}
+let estoqueSaving=false;
 async function estoqueSave(event){
- event.preventDefault();const api=estoqueApiClient;if(!api)return;
- const wasEditing=Boolean(estoqueEditingId),action=wasEditing?"update":"create";
+ event.preventDefault();const api=estoqueApiClient;if(!api||estoqueSaving)return;
+ const editId=estoqueEditingId,wasEditing=Boolean(editId),action=wasEditing?"update":"create";
  if(!estoqueCan(action)){estoqueSetStatus("Seu perfil não possui autorização para esta operação.","err");return;}
  const num=id=>Number(document.getElementById(id).value||0);
  const payload={
@@ -830,16 +849,19 @@ async function estoqueSave(event){
  if(payload.minimo>0&&payload.maximo>0&&payload.maximo<payload.minimo){estoqueSetStatus("A quantidade máxima não pode ser menor que a mínima.","err");return;}
  const existing=wasEditing?estoqueItems.find(item=>item.id===estoqueEditingId):null;
  payload.fotoNome=existing?.fotoNome||"";payload.fotoCompactadaGzip=existing?.fotoCompactadaGzip||"";payload.fotoPath=existing?.fotoPath||"";
- const button=document.getElementById("est-save");if(button)button.disabled=true;
+ const photo=document.getElementById("est-foto")?.files?.[0];
+ estoqueSaving=true;estoqueApplyPermissions();
  estoqueSetStatus(wasEditing?"Salvando alterações…":"Cadastrando produto…");
  try{
-  if(wasEditing)await api.put("/api/v1/estoque/"+encodeURIComponent(estoqueEditingId),payload);
+  if(photo){estoqueSetStatus("Preparando foto…");Object.assign(payload,await estoquePreparePhoto(photo));}
+  if(api!==estoqueApiClient||moduloAtual!=="estoque"||estoqueEditingId!==editId||!estoqueCan(action))throw new Error("Cadastro interrompido. Abra o produto novamente.");
+  if(wasEditing)await api.put("/api/v1/estoque/"+encodeURIComponent(editId),payload);
   else await api.post("/api/v1/estoque",payload);
   estoqueResetForm();await estoqueLoad(api);estoqueSetStatus(wasEditing?"Produto atualizado.":"Produto cadastrado.","ok");
  }catch(error){
   const detail=error?.status===409?"O saldo possui movimentações ou há conflito. Use Acerto de Estoque para alterar o saldo.":error?.status===403?"Seu perfil não possui autorização para esta operação.":error?.status===401?"Sessão expirada. Entre novamente.":(error?.message||"Não foi possível salvar o produto.");
   estoqueSetStatus(detail,"err");
- }finally{estoqueApplyPermissions();}
+ }finally{estoqueSaving=false;estoqueApplyPermissions();}
 }
 window.addEventListener("bravo:session-ready",event=>{const api=event.detail?.api;if(!api||typeof api.get!=="function"||typeof api.post!=="function"||typeof api.put!=="function")return;estoqueApiClient=api;if(moduloAtual==="estoque")void estoqueLoad(api);estoqueApplyPermissions();});
 window.addEventListener("bravo:session-ended",()=>{estoqueScannerClose?.();estoqueApiClient=null;estoqueRequestSequence+=1;estoqueRequestController?.abort();estoqueRequestController=null;estoqueItems=[];estoqueEditingId=null;if(moduloAtual==="estoque")estoqueView();});
@@ -995,11 +1017,11 @@ function estoqueView(){
    <div class="field"><label for="est-valor">Valor unitário (R$)</label><input id="est-valor" name="valorUnitario" type="number" min="0" step="0.01" value="0" disabled></div>
    <div class="field"><label for="est-item-status">Status</label><select id="est-item-status" name="status" disabled><option>Ativo</option><option>Inativo</option></select></div>
    <div class="field"><label for="est-cor">Cor / característica</label><input id="est-cor" name="cor" maxlength="80" disabled></div>
-   <div class="field"><label for="est-foto">Foto do produto</label><input id="est-foto" name="foto" type="file" accept="image/*" disabled></div>
+   <div class="field"><label for="est-foto">Foto do produto</label><input id="est-foto" name="foto" type="file" accept="image/jpeg,image/png,image/webp" disabled></div>
    <div class="field"><label for="est-foto-path">Referência da foto (armazenamento)</label><input id="est-foto-path" name="fotoPath" maxlength="500" disabled></div>
    <div style="grid-column:1/-1;display:flex;justify-content:flex-end;gap:8px"><button id="est-cancel" type="button" class="action-btn" hidden>Cancelar edição</button><button id="est-save" type="submit" class="action-btn primary" disabled>Salvar produto</button></div>
   </form>
-  <p class="form-hint">Quantidades aceitam até três casas decimais; valor unitário, duas. A edição de saldo com histórico de movimentações é bloqueada pelo serviço. A imagem compactada Gzip/Base64 é aceita pelo schema atual, mas armazenamento externo e gestão de fotos ainda precisam de definição.</p>
+  <p class="form-hint">Quantidades aceitam até três casas decimais; valor unitário, duas. A edição de saldo com histórico de movimentações é bloqueada pelo serviço. Fotos JPEG, PNG e WebP de até 10 MB são redimensionadas e compactadas antes de salvar. A foto anterior é mantida se não houver seleção de novo arquivo.</p>
  </section>
  <section class="panel" style="margin-top:16px">
   <div class="api-toolbar"><div><strong style="font-size:13px">Visão geral do inventário</strong><div class="api-status">Indicadores dependem da consulta autenticada</div></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button id="est-checklist" class="action-btn" type="button" disabled>Checklist PDF</button><button id="est-export" class="action-btn" type="button" disabled>Exportar CSV</button><button id="est-labels" class="action-btn" type="button" disabled>Imprimir etiquetas</button></div></div>
@@ -1018,7 +1040,7 @@ function estoqueView(){
    <li>O backend aceita marca, linha, fabricante, data de cadastro, setor, unidade, valor unitário, status, cor e referência de foto.</li>
    <li>Produtos com movimentações não podem ter o saldo alterado pelo cadastro; utilizar Acerto de Estoque.</li>
    <li>Produtos com movimentações não podem ser excluídos pelo serviço atual.</li>
-   <li>Gestão de arquivos/fotos ainda não está integrada à tela Shadow.</li><li>A foto existente é preservada na edição, mas upload e armazenamento de novas imagens ainda não estão implementados.</li>
+   <li>Fotos novas são armazenadas no formato Gzip/Base64 aceito pela API. A integração de arquivos externos e limpeza de anexos antigos ainda está pendente.</li>
    <li>Consulta, cadastro e edição usam estoque:read/create/update; exclusão física não é oferecida na interface.</li>
   </ul>
  </section>`;
