@@ -37,7 +37,7 @@ class MoradoresService:
             raise HTTPException(status_code=503, detail="Persistência e auditoria transacional indisponíveis. Nenhuma alteração foi confirmada.")
         return operation
 
-    def list(self, bloco: str | None = None, busca: str | None = None) -> list[Morador]:
+    def list(self, bloco: str | None = None, busca: str | None = None, condicao: str | None = None) -> list[Morador]:
         items = self.repository.list()
         if bloco:
             items = [item for item in items if item.bloco.strip() == bloco.strip()]
@@ -47,6 +47,12 @@ class MoradoresService:
                 item for item in items
                 if term in item.nome.casefold() or term in item.apartamento.casefold()
             ]
+        if condicao:
+            term = condicao.strip().casefold()
+            items = [item for item in items if (
+                not item.condicao.strip() if term == "__unknown__"
+                else item.condicao.strip().casefold() == term
+            )]
         return items
 
     def get(self, item_id: str) -> Morador:
