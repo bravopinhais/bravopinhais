@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, Request, status
 from app.core.authorization import AuthenticatedPrincipal, require_capability_dependency
 from app.core.audit import AuditEvent
 from fastapi import HTTPException
-from .schemas import Documento, DocumentoInput, DocumentoResumo
+from .schemas import Documento, DocumentoInput, DocumentoResumo, DocumentoMetadataInput
 from .service import DocumentosService
 
 router = APIRouter(prefix="/api/v1/documentos", tags=["Gestão de Documentos"])
@@ -98,6 +98,27 @@ def update_document(
     principal: AuthenticatedPrincipal = Depends(require_capability_dependency("documentos:update")),
 ):
     return get_service(request).update(
+        item_id, data, actor=principal, request_id=getattr(request.state, "request_id", None)
+    )
+
+
+@router.put(
+    "/{item_id}/metadados",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_capability_dependency("documentos:read"))],
+)
+def update_document_metadata(
+    item_id: str,
+    data: DocumentoMetadataInput,
+    request: Request,
+    principal: AuthenticatedPrincipal = Depends(require_capability_dependency("documentos:update")),
+):
+    service = get_service(request)
+    if getattr(request.app.state, "storage_backend", None) == "postgres" and not callable(
+        getattr(service.audit_sink, "append_in_transaction", None)
+    ):
+        raise HTTPException(status_code=503, detail="Auditoria transacional indisponível.")
+    service.update_metadata(
         item_id, data, actor=principal, request_id=getattr(request.state, "request_id", None)
     )
 
