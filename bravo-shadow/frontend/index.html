@@ -1475,6 +1475,59 @@ let financeiroRequestController = null;
 let financeiroTitles = [];
 let financeiroPlanAccounts = new Map();
 let financeiroPlanAccountsStatus = "pending";
+let financeiroEditingId=null, financeiroEditingVersion=null, financeiroSaving=false, financeiroLoaded=false;
+function financeiroCan(action){return hasBravoCapability("financeiro:"+action);}
+function financeiroApplyPermissions(){
+ const form=document.getElementById("fin-editor");if(!form)return;
+ const allowed=financeiroLoaded&&!!financeiroApiClient&&!financeiroSaving&&financeiroCan(financeiroEditingId?"update":"create");
+ form.querySelectorAll("input,select,button[type=submit]").forEach(el=>el.disabled=!allowed);
+ document.getElementById("fin-new").disabled=!financeiroLoaded||financeiroSaving||!financeiroCan("create");
+ document.getElementById("fin-cancel").disabled=financeiroSaving;
+}
+function financeiroOpenEditor(item=null){
+ const form=document.getElementById("fin-editor");if(!form||!financeiroLoaded||financeiroSaving||!financeiroCan(item?"update":"create"))return;
+ if(item&&(!Number.isSafeInteger(item.version)||item.version<1))return;
+ financeiroEditingId=item?.id??null;financeiroEditingVersion=item?.version??null;
+ const select=document.getElementById("fin-account");select.replaceChildren(new Option("Não vinculada",""));
+ for(const account of financeiroPlanAccounts.values())select.add(new Option(account.codigo+" · "+account.nome+" ("+account.tipo+")",account.id));
+ if(item?.planoContaId&&!financeiroPlanAccounts.has(item.planoContaId))select.add(new Option("Conta atual (identificador)",item.planoContaId));
+ select.value=item?.planoContaId||"";
+ document.getElementById("fin-type").value=item?.tipo||"Receber";
+ document.getElementById("fin-history").value=item?.historico||"";
+ document.getElementById("fin-value").value=item?.valor??"";
+ document.getElementById("fin-editor-title").textContent=item?"Editar título":"Novo título";
+ form.hidden=false;financeiroApplyPermissions();form.scrollIntoView({block:"start"});
+}
+function financeiroCloseEditor(){
+ financeiroEditingId=null;financeiroEditingVersion=null;
+ const form=document.getElementById("fin-editor");if(form){form.reset();form.hidden=true;}
+ financeiroApplyPermissions();
+}
+async function financeiroSubmit(event){
+ event.preventDefault();const api=financeiroApiClient,id=financeiroEditingId,version=financeiroEditingVersion;
+ if(!api||financeiroSaving||!financeiroLoaded||!financeiroCan(id?"update":"create"))return;
+ const raw=document.getElementById("fin-value").value.trim();
+ const data={tipo:document.getElementById("fin-type").value,planoContaId:document.getElementById("fin-account").value,historico:document.getElementById("fin-history").value.trim(),valor:raw};
+ if(!data.historico||!raw||!Number.isFinite(Number(raw))||!["Receber","Pagar"].includes(data.tipo))return;
+ financeiroSaving=true;financeiroApplyPermissions();renderFinanceiroRows();
+ try{
+  if(id)await api.put("/api/v1/financeiro/"+encodeURIComponent(id),data,{headers:{"If-Match":'"'+version+'"'}});
+  else await api.post("/api/v1/financeiro",data);
+  if(api!==financeiroApiClient||moduloAtual!=="financeiro")return;
+  financeiroCloseEditor();await loadFinanceiroTitles(api);
+  if(api===financeiroApiClient&&moduloAtual==="financeiro"&&financeiroLoaded){const status=document.getElementById("fin-status");status.textContent="Dados gravados com sucesso.";status.className="api-status ok";}
+ }catch(error){
+  if(api!==financeiroApiClient||moduloAtual!=="financeiro")return;
+  const status=document.getElementById("fin-status");status.textContent=error?.status===409?"Conflito de versão. Recarregue os dados antes de editar novamente.":(error?.message||"Não foi possível salvar o título.");status.className="api-status err";
+ }finally{if(api===financeiroApiClient){financeiroSaving=false;financeiroApplyPermissions();renderFinanceiroRows();}}
+}
+async function financeiroDelete(item){
+ const api=financeiroApiClient;if(!api||financeiroSaving||!financeiroLoaded||!financeiroCan("delete")||!window.confirm("Excluir este título financeiro? A operação é definitiva."))return;
+ financeiroSaving=true;financeiroApplyPermissions();renderFinanceiroRows();
+ try{await api.delete("/api/v1/financeiro/"+encodeURIComponent(item.id));if(api!==financeiroApiClient||moduloAtual!=="financeiro")return;financeiroCloseEditor();await loadFinanceiroTitles(api);}
+ catch(error){if(api===financeiroApiClient&&moduloAtual==="financeiro"){const status=document.getElementById("fin-status");status.textContent=error?.message||"Não foi possível excluir o título.";status.className="api-status err";}}
+ finally{if(api===financeiroApiClient){financeiroSaving=false;financeiroApplyPermissions();renderFinanceiroRows();}}
+}
 
 function formatFinanceiroCurrency(value){
  if(value===null||value===undefined||value==="")return "—";
@@ -1507,15 +1560,17 @@ function renderFinanceiroRows(){
    item.tipo==="Receber"?"A receber":item.tipo==="Pagar"?"A pagar":"—",
    (()=>{const account=financeiroPlanAccounts.get(item.planoContaId);return account?account.codigo+" · "+account.nome:(item.planoContaId||"—");})(),
    typeof item.historico==="string"?item.historico:"—",
-   formatFinanceiroCurrency(item.valor),
-   "Somente leitura"
+   formatFinanceiroCurrency(item.valor)
   ];
   for(const value of values){
    const cell=document.createElement("td");
    cell.textContent=value;
    row.append(cell);
   }
-  tbody.append(row);
+  const actions=document.createElement("td");
+  if(financeiroCan("update")&&Number.isSafeInteger(item.version)&&item.version>0){const edit=document.createElement("button");edit.type="button";edit.className="action-btn";edit.textContent="Editar";edit.disabled=financeiroSaving||!financeiroLoaded;edit.addEventListener("click",()=>financeiroOpenEditor(item));actions.append(edit);}
+  if(financeiroCan("delete")){const del=document.createElement("button");del.type="button";del.className="action-btn";del.textContent="Excluir";del.disabled=financeiroSaving||!financeiroLoaded;del.addEventListener("click",()=>void financeiroDelete(item));actions.append(del);}
+  if(!actions.childNodes.length)actions.textContent="Somente leitura";row.append(actions);tbody.append(row);
  }
 }
 async function loadFinanceiroTitles(api){
@@ -1524,6 +1579,7 @@ async function loadFinanceiroTitles(api){
  const sequence=++financeiroRequestSequence;
  financeiroRequestController?.abort();
  financeiroRequestController=new AbortController();
+ financeiroLoaded=false;financeiroApplyPermissions();
  status.textContent="Carregando títulos…";
  status.className="api-status";
  try{
@@ -1548,12 +1604,12 @@ async function loadFinanceiroTitles(api){
   if(search)search.disabled=false;
   if(type)type.disabled=false;
   if(filterForm){const filterButton=filterForm.querySelector('button[type="submit"]');if(filterButton)filterButton.disabled=false;}
-  renderFinanceiroRows();
-  status.textContent=financeiroTitles.length+" título(s) carregado(s) · "+(financeiroPlanAccountsStatus==="loaded"?"contas identificadas por código e nome":"identificadores de conta exibidos como alternativa")+" · somente leitura";
+  financeiroLoaded=true;financeiroApplyPermissions();renderFinanceiroRows();
+  status.textContent=financeiroTitles.length+" título(s) carregado(s) · "+(financeiroPlanAccountsStatus==="loaded"?"contas identificadas por código e nome":"identificadores de conta exibidos como alternativa");
   status.className="api-status "+(financeiroPlanAccountsStatus==="loaded"?"ok":"");
  }catch(error){
   if(error?.name==="AbortError"||sequence!==financeiroRequestSequence)return;
-  financeiroTitles=[];
+  financeiroLoaded=false;financeiroApplyPermissions();financeiroTitles=[];
   financeiroPlanAccounts=new Map();financeiroPlanAccountsStatus="unavailable";
   renderFinanceiroRows();
   const search=document.getElementById("fin-search");
@@ -1584,6 +1640,15 @@ function financeiroView(){
  const view=document.getElementById("view");
  view.innerHTML=`<section class="panel">
   <div class="api-toolbar"><div><h2 style="font-size:16px;margin:0">Títulos cadastrados</h2><div class="api-status" id="fin-status" role="status" aria-live="polite">Carregando títulos…</div></div></div>
+  <div class="api-toolbar"><button class="action-btn primary" type="button" id="fin-new" disabled>Novo título</button></div>
+  <form class="api-form" id="fin-editor" hidden>
+   <h3 id="fin-editor-title" style="grid-column:1/-1">Novo título</h3>
+   <div class="field"><label for="fin-type">Tipo</label><select id="fin-type" required><option value="Receber">Receber</option><option value="Pagar">Pagar</option></select></div>
+   <div class="field"><label for="fin-account">Plano de contas</label><select id="fin-account"></select></div>
+   <div class="field"><label for="fin-history">Histórico</label><input id="fin-history" required></div>
+   <div class="field"><label for="fin-value">Valor (R$)</label><input id="fin-value" type="number" step="0.01" required></div>
+   <div style="grid-column:1/-1;display:flex;gap:8px;justify-content:flex-end"><button type="button" id="fin-cancel" class="action-btn">Cancelar</button><button type="submit" class="action-btn primary">Salvar título</button></div>
+  </form>
   <form class="api-form" id="fin-filters">
    <div class="field"><label for="fin-search">Pesquisar histórico ou conta</label><input id="fin-search" name="busca" placeholder="Pesquisar" disabled></div>
    <div class="field"><label for="fin-filter-type">Tipo de título</label><select id="fin-filter-type" name="tipo" disabled><option value="">Todos</option><option value="Receber">Receber</option><option value="Pagar">Pagar</option></select></div>
@@ -1591,7 +1656,11 @@ function financeiroView(){
   </form>
   <div class="data-table-wrap"><table class="data-table" aria-label="Títulos financeiros cadastrados"><thead><tr><th scope="col">Tipo</th><th scope="col">Conta do Plano</th><th scope="col">Histórico</th><th scope="col">Valor</th><th scope="col">Ações</th></tr></thead><tbody id="fin-rows"><tr><td colspan="5" class="empty-state">Carregando títulos…</td></tr></tbody></table></div>
  </section>`;
- bindFinanceiroFilters();
+ financeiroEditingId=null;financeiroEditingVersion=null;financeiroLoaded=false;
+ document.getElementById("fin-new")?.addEventListener("click",()=>financeiroOpenEditor());
+ document.getElementById("fin-editor")?.addEventListener("submit",financeiroSubmit);
+ document.getElementById("fin-cancel")?.addEventListener("click",financeiroCloseEditor);
+ financeiroApplyPermissions();bindFinanceiroFilters();
  if(financeiroApiClient)void loadFinanceiroTitles(financeiroApiClient);
 }
 window.addEventListener("bravo:session-ready",event=>{
@@ -1601,7 +1670,7 @@ window.addEventListener("bravo:session-ready",event=>{
  if(moduloAtual==="financeiro")void loadFinanceiroTitles(api);
 });
 window.addEventListener("bravo:session-ended",()=>{
- financeiroApiClient=null;
+ financeiroApiClient=null;financeiroLoaded=false;financeiroSaving=false;financeiroEditingId=null;financeiroEditingVersion=null;
  financeiroRequestSequence+=1;
  financeiroRequestController?.abort();
  financeiroRequestController=null;
