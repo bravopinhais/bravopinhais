@@ -260,7 +260,8 @@ class PostgresPlanoContasRepository(_PostgresRepository):
 class PostgresFinanceiroRepository(_PostgresRepository):
     """Adaptador PostgreSQL para títulos financeiros; valores permanecem Decimal."""
 
-    _columns = "id, tipo, plano_conta_id, historico, valor, version"
+    _columns = "id, tipo, plano_conta_id, historico, valor, version, competencia, vencimento, liquidacao, situacao"
+    supports_financeiro_metadata = True
     _table = "bravo_shadow.financeiro"
 
     @staticmethod
@@ -274,6 +275,8 @@ class PostgresFinanceiroRepository(_PostgresRepository):
             historico=row[3],
             valor=Decimal(row[4]),
             version=row[5],
+            competencia=row[6], vencimento=row[7],
+            liquidacao=row[8], situacao=row[9],
         )
 
     def list(self) -> list[FinanceiroTitulo]:
@@ -295,9 +298,9 @@ class PostgresFinanceiroRepository(_PostgresRepository):
     def add(self, item_id: str, item: FinanceiroTitulo) -> None:
         try:
             self._query(
-                f"INSERT INTO {self._table} (id, tipo, plano_conta_id, historico, valor) "
-                "VALUES (%s, %s, %s, %s, %s)",
-                (item_id, item.tipo, item.planoContaId or None, item.historico, item.valor),
+                f"INSERT INTO {self._table} (id, tipo, plano_conta_id, historico, valor, competencia, vencimento, liquidacao, situacao) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                (item_id, item.tipo, item.planoContaId or None, item.historico, item.valor, item.competencia, item.vencimento, item.liquidacao, item.situacao),
             )
         except Exception as exc:
             if self._sqlstate(exc) == "23503":
@@ -311,9 +314,9 @@ class PostgresFinanceiroRepository(_PostgresRepository):
         try:
             changed = self._query(
                 f"UPDATE {self._table} SET tipo = %s, plano_conta_id = %s, "
-                "historico = %s, valor = %s, updated_at = now(), version = version + 1 "
+                "historico = %s, valor = %s, competencia = %s, vencimento = %s, liquidacao = %s, situacao = %s, updated_at = now(), version = version + 1 "
                 "WHERE id = %s",
-                (item.tipo, item.planoContaId or None, item.historico, item.valor, item_id),
+                (item.tipo, item.planoContaId or None, item.historico, item.valor, item.competencia, item.vencimento, item.liquidacao, item.situacao, item_id),
             )
         except Exception as exc:
             if self._sqlstate(exc) == "23503":
@@ -329,8 +332,8 @@ class PostgresFinanceiroRepository(_PostgresRepository):
         try:
             return self._replace_if_version(
                 table=self._table,
-                assignments="tipo = %s, plano_conta_id = %s, historico = %s, valor = %s",
-                values=(item.tipo, item.planoContaId or None, item.historico, item.valor),
+                assignments="tipo = %s, plano_conta_id = %s, historico = %s, valor = %s, competencia = %s, vencimento = %s, liquidacao = %s, situacao = %s",
+                values=(item.tipo, item.planoContaId or None, item.historico, item.valor, item.competencia, item.vencimento, item.liquidacao, item.situacao),
                 item_id=item_id,
                 expected_version=expected_version,
                 missing_detail="Título não encontrado.",
@@ -369,8 +372,8 @@ class PostgresFinanceiroRepository(_PostgresRepository):
             inserted = False
             try:
                 cursor.execute(
-                    f"INSERT INTO {self._table} (id, tipo, plano_conta_id, historico, valor) VALUES (%s, %s, %s, %s, %s)",
-                    (item.id, item.tipo, item.planoContaId or None, item.historico, item.valor),
+                    f"INSERT INTO {self._table} (id, tipo, plano_conta_id, historico, valor, competencia, vencimento, liquidacao, situacao) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                    (item.id, item.tipo, item.planoContaId or None, item.historico, item.valor, item.competencia, item.vencimento, item.liquidacao, item.situacao),
                 )
                 inserted = True
                 append(connection, event)
@@ -399,8 +402,8 @@ class PostgresFinanceiroRepository(_PostgresRepository):
             updated = False
             try:
                 cursor.execute(
-                    f"UPDATE {self._table} SET tipo = %s, plano_conta_id = %s, historico = %s, valor = %s, updated_at = now(), version = version + 1 WHERE id = %s AND version = %s",
-                    (item.tipo, item.planoContaId or None, item.historico, item.valor, item.id, expected_version),
+                    f"UPDATE {self._table} SET tipo = %s, plano_conta_id = %s, historico = %s, valor = %s, competencia = %s, vencimento = %s, liquidacao = %s, situacao = %s, updated_at = now(), version = version + 1 WHERE id = %s AND version = %s",
+                    (item.tipo, item.planoContaId or None, item.historico, item.valor, item.competencia, item.vencimento, item.liquidacao, item.situacao, item.id, expected_version),
                 )
                 updated = cursor.rowcount == 1
                 if not updated:
