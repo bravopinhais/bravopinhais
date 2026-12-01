@@ -78,9 +78,88 @@ export function createBravoApiClient({ apiBase, getAuthorizationHeader, onExpire
     throw new BravoApiError("A sessão Google não forneceu o provedor de autorização.");
   }
 
+  // Rascunhos temporários por instância autenticada. Não persistir dados pessoais
+  // nem repetir solicitações com resultado desconhecido.
+  const pending = new Map();
+  const safeCatalogs = new Set(["/api/v1/categorias", "/api/v1/motivos-acerto"]);
+  function renderPending() {
+    if (typeof document === "undefined" || !document.body) return;
+    let panel = document.getElementById("sgcondo-offline-pending");
+    if (!panel && !pending.size) return;
+    if (!panel) {
+      panel = document.createElement("aside");
+      panel.id = "sgcondo-offline-pending";
+      panel.setAttribute("aria-label", "Cadastros offline pendentes");
+      Object.assign(panel.style, {position:"fixed",left:"16px",bottom:"16px",zIndex:"9999",maxWidth:"min(340px, calc(100vw - 32px))",padding:"14px",background:"#07182e",color:"#f1f5f9",border:"1px solid #fbbf24",borderRadius:"14px",font:"14px/1.5 system-ui"});
+      document.body.append(panel);
+    }
+    panel.replaceChildren();
+    panel.hidden = !pending.size;
+    if (!pending.size) return;
+    const title = document.createElement("strong");
+    title.textContent = pending.size + " rascunho(s) offline — mantenha esta página aberta";
+    panel.append(title);
+    for (const [key, item] of pending) {
+      const row = document.createElement("div");
+      const label = document.createElement("span");
+      label.textContent = item.body.nome + " ";
+      const send = document.createElement("button");
+      send.type = "button";
+      send.textContent = item.uncertain ? "Verifique na lista" : "Sincronizar";
+      send.disabled = item.busy || item.uncertain || navigator.onLine === false;
+      send.onclick = async () => {
+        if (item.busy || item.uncertain || navigator.onLine === false) return;
+        if (!window.confirm("Confira se este cadastro já existe. Enviar agora?")) return;
+        item.busy = true;
+        renderPending();
+        try {
+          await request("POST", item.path, item.body, { offlineRetry: true });
+          pending.delete(key);
+          showSaveFeedback("✓ Cadastro sincronizado. Atualize a lista do módulo.");
+        } catch (error) {
+          // Uma falha de transporte pode ocorrer após a gravação no servidor.
+          item.uncertain = !error.status || error.status >= 500;
+          showSaveFeedback(item.uncertain ? "Gravação não confirmada. Confira a lista antes de descartar o rascunho." : "Sincronização recusada. Rascunho mantido.", true);
+        } finally {
+          item.busy = false;
+          renderPending();
+        }
+      };
+      const discard = document.createElement("button");
+      discard.type = "button";
+      discard.textContent = "Descartar";
+      discard.disabled = item.busy;
+      discard.onclick = () => {
+        if (!item.busy && window.confirm("Descartar este rascunho local?")) {
+          pending.delete(key);
+          renderPending();
+        }
+      };
+      row.append(label,send,discard);
+      panel.append(row);
+    }
+  }
+  if (typeof window !== "undefined") {
+    window.addEventListener("online", renderPending);
+    window.addEventListener("offline", renderPending);
+    window.addEventListener("beforeunload", event => {
+      if (pending.size) { event.preventDefault(); event.returnValue = ""; }
+    });
+  }
+
   async function request(method, path, body, options = {}) {
     const cadastro = isCadastroMutation(method, path);
     if (cadastro && typeof navigator !== "undefined" && navigator.onLine === false) {
+      if (browserSession && method === "POST" && !options.offlineRetry && safeCatalogs.has(path) &&
+          body && Object.keys(body).length === 1 && typeof body.nome === "string" &&
+          body.nome.trim() && body.nome.length <= 200 && typeof window !== "undefined" &&
+          window.confirm("Guardar este cadastro como rascunho temporário nesta página?")) {
+        const key = path + ":" + body.nome.trim();
+        if (!pending.has(key)) pending.set(key, {path, body:{nome:body.nome.trim()}, busy:false, uncertain:false});
+        renderPending();
+        showSaveFeedback("Rascunho offline guardado nesta página. Ainda não foi salvo na nuvem.", true);
+        throw new BravoApiError("Rascunho temporário guardado. Sincronize quando a conexão voltar.");
+      }
       showSaveFeedback("Sem conexão. O cadastro ainda não foi salvo. Mantenha o formulário aberto e tente novamente.", true);
       throw new BravoApiError("Sem conexão. O cadastro ainda não foi salvo.");
     }
