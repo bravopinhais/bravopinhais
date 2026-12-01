@@ -19,6 +19,7 @@ on:
       - "bravo-shadow/docs/contrato-pacote-evidencias-preparacao.md"
       - "bravo-shadow/docs/catalogo-dominios-legado-e-status-contratos.md"
       - "bravo-shadow/supabase/**"
+      - "bravo-shadow/docs/sql-financeiro-metadados-revisao.sql"
       - "bravo-shadow/scripts/homologar-local.sh"
       - "bravo-shadow/scripts/validar-catalogo-local.sql"
       - ".github/workflows/bravo-shadow-tests.yml"
@@ -32,6 +33,7 @@ on:
       - "bravo-shadow/docs/contrato-pacote-evidencias-preparacao.md"
       - "bravo-shadow/docs/catalogo-dominios-legado-e-status-contratos.md"
       - "bravo-shadow/supabase/**"
+      - "bravo-shadow/docs/sql-financeiro-metadados-revisao.sql"
       - "bravo-shadow/scripts/homologar-local.sh"
       - "bravo-shadow/scripts/validar-catalogo-local.sql"
       - ".github/workflows/bravo-shadow-tests.yml"
@@ -182,7 +184,7 @@ jobs:
               print(f"Auditando catálogo: {audit.name}")
               connection.execute(audit.read_text(encoding="utf-8"), prepare=False)
 
-          print("Sete migrations aplicadas e auditoria do catálogo concluída.")
+          print("Oito migrations aplicadas e auditoria do catálogo concluída.")
           PY
 
 
@@ -228,6 +230,31 @@ jobs:
         env:
           BRAVO_SHADOW_TEST_DATABASE_URL: postgresql://bravo_test:bravo_test@127.0.0.1:5432/bravo_shadow_test
         run: python ../scripts/homologar-roles-runtime-postgres.py
+
+      - name: Validar metadados financeiros somente no banco descartável
+        env:
+          BRAVO_SHADOW_TEST_DATABASE_URL: postgresql://bravo_test:bravo_test@127.0.0.1:5432/bravo_shadow_test
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          import psycopg
+
+          url = os.environ["BRAVO_SHADOW_TEST_DATABASE_URL"]
+          if url != "postgresql://bravo_test:bravo_test@127.0.0.1:5432/bravo_shadow_test":
+              raise SystemExit("Banco não autorizado para homologação.")
+          proposal = Path("../docs/sql-financeiro-metadados-revisao.sql").read_text(encoding="utf-8")
+          if not proposal.rstrip().endswith("ROLLBACK;"):
+              raise SystemExit("Proposta sem rollback final.")
+          sql = proposal.rstrip().removesuffix("ROLLBACK;") + "COMMIT;"
+          with psycopg.connect(url, autocommit=True) as connection:
+              connection.execute(sql, prepare=False)
+              columns = connection.execute(
+                  "SELECT column_name FROM information_schema.columns "
+                  "WHERE table_schema = 'bravo_shadow' AND table_name = 'financeiro'"
+              ).fetchall()
+              assert {"competencia", "vencimento", "liquidacao", "situacao"} <= {row[0] for row in columns}
+          PY
 
       - name: Executar integrações PostgreSQL
         env:
