@@ -1225,6 +1225,66 @@ window.addEventListener("bravo:session-ended",()=>{
 let moradoresApiClient=null,moradoresItems=[],moradoresRequestSequence=0,moradoresRequestController=null,moradoresDetailSequence=0,moradorEditingId=null,moradoresSaving=false,moradoresLoaded=false;
 function moradoresCan(action){return hasBravoCapability("moradores:"+action);}
 function moradoresSetStatus(message,kind=""){const node=document.getElementById("mor-status");if(node){node.textContent=message;node.className="api-status"+(kind?" "+kind:"");}}
+function moradoresParseImport(text){
+ text=text.replace(/^\uFEFF/,"");
+ // Detecta o separador apenas no cabeçalho; respeita aspas e campos multilinha.
+ const header=text.split(/\r?\n/,1)[0];const delimiter=header.includes(";")?";":header.includes("\t")?"\t":",";
+ const records=[];let cells=[],value="",quoted=false,closed=false;
+ const finishCell=()=>{cells.push(value);value="";closed=false;};
+ const finishRow=()=>{finishCell();if(cells.some(cell=>cell.trim()))records.push(cells);cells=[];if(records.length>501)throw new Error("Limite de 500 registros por arquivo.");};
+ for(let i=0;i<text.length;i++){
+  const ch=text[i];
+  if(quoted){if(ch==='"'){if(text[i+1]==='"'){value+='"';i++;}else{quoted=false;closed=true;}}else value+=ch;continue;}
+  if(ch===delimiter){finishCell();continue;}
+  if(ch==="\n"||ch==="\r"){if(ch==="\r"&&text[i+1]==="\n")i++;finishRow();continue;}
+  if(closed){if(ch===" ")continue;throw new Error("CSV inválido: conteúdo depois de aspas.");}
+  if(ch==='"'){if(value!=="")throw new Error("CSV inválido: aspas em campo não delimitado.");quoted=true;continue;}
+  value+=ch;
+ }
+ if(quoted)throw new Error("CSV inválido: aspas não fechadas.");
+ if(cells.length||value||closed)finishRow();
+ if(records.length<2)throw new Error("Arquivo vazio ou sem registros.");
+ const normalize=value=>value.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]/g,"");
+ const aliases={bloco:"bloco",apartamento:"apartamento",ap:"apartamento",unidade:"apartamento",nome:"nome",morador:"nome",nomecompleto:"nome",email:"email",telefone:"telefone",whatsapp:"telefone",cpf:"cpf",cpfrg:"cpf",pet:"petNome",petnome:"petNome",vagagaragem:"vagaGaragem",vaga:"vagaGaragem",condicao:"condicao",condicaodeocupacao:"condicao",proprietarionome:"proprietarioNome",nomedoproprietario:"proprietarioNome",proprietariotel:"proprietarioTel",telefonedoproprietario:"proprietarioTel"};
+ const columns=records.shift().map(name=>Object.hasOwn(aliases,normalize(name))?aliases[normalize(name)]:null);
+ if(columns.some(key=>!key)||new Set(columns).size!==columns.length)throw new Error("Cabeçalho desconhecido ou repetido. Use somente os campos indicados.");
+ if(!["bloco","apartamento","nome"].every(key=>columns.includes(key)))throw new Error("O cabeçalho deve incluir bloco, apartamento e nome.");
+ const limits={bloco:80,apartamento:80,nome:160,email:254,telefone:40,cpf:40,petNome:120,vagaGaragem:80,condicao:80,proprietarioNome:160,proprietarioTel:40};
+ const rows=[],issues=[];
+ for(const [index,cells] of records.entries()){
+  if(cells.length!==columns.length){issues.push({linha:index+1,situacao:"quantidade_colunas_invalida"});continue;}
+  const row=Object.fromEntries(columns.map((key,i)=>[key,cells[i].trim()]));
+  if(!["bloco","apartamento","nome"].every(key=>row[key])){issues.push({linha:index+1,situacao:"dados_obrigatorios_ausentes"});continue;}
+  if(Object.entries(row).some(([key,value])=>value.length>limits[key]||value.includes("\u0000"))){issues.push({linha:index+1,situacao:"campo_invalido"});continue;}
+  rows.push(row);
+ }
+ return {rows,issues,total:records.length};
+}
+function moradoresPreviewPermission(){
+ return moduloAtual==="moradores"&&!!moradoresApiClient&&moradoresCan("read")&&moradoresCan("import");
+}
+async function moradoresPreviewFile(){
+ const input=document.getElementById("mor-csv"),button=document.getElementById("mor-preview"),result=document.getElementById("mor-preview-result"),api=moradoresApiClient;
+ if(!input||!button||!result||!moradoresPreviewPermission()||button.disabled)return;
+ const file=input.files?.[0];result.replaceChildren();if(!file){result.textContent="Selecione um arquivo.";return;}
+ const active=()=>api===moradoresApiClient&&moradoresPreviewPermission()&&document.getElementById("mor-csv")===input&&input.files?.[0]===file;
+ const labels={novo:"Novo",duplicado_no_lote:"Duplicado no arquivo",possivel_duplicado_existente:"Possível cadastro existente",dados_obrigatorios_ausentes:"Campos obrigatórios ausentes",quantidade_colunas_invalida:"Número de colunas incorreto",campo_invalido:"Campo inválido ou longo demais"};
+ const show=(summary,rows)=>{result.replaceChildren();const heading=document.createElement("p");heading.textContent=summary;result.append(heading);const wrap=document.createElement("div");wrap.className="data-table-wrap";wrap.style.maxHeight="280px";wrap.style.overflow="auto";const table=document.createElement("table");table.className="data-table";const head=document.createElement("thead"),hr=document.createElement("tr");for(const label of ["Registro (sem cabeçalho)","Resultado"]){const th=document.createElement("th");th.scope="col";th.textContent=label;hr.append(th);}head.append(hr);const body=document.createElement("tbody");for(const row of rows){const tr=document.createElement("tr");for(const value of [row.linha,labels[row.situacao]||"Resultado desconhecido"]){const td=document.createElement("td");td.textContent=String(value);tr.append(td);}body.append(tr);}table.append(head,body);wrap.append(table);result.append(wrap);};
+ button.disabled=true;input.disabled=true;
+ try{
+  if(file.size>524288)throw new Error("O arquivo deve ter até 512 KB.");
+  let decoded;try{decoded=new TextDecoder("utf-8",{fatal:true}).decode(await file.arrayBuffer());}catch{throw new Error("Salve o arquivo com codificação UTF-8.");}
+  if(!active())return;
+  const parsed=moradoresParseImport(decoded);
+  if(parsed.issues.length){show("Corrija as "+parsed.issues.length+" pendência(s) locais antes de validar com o banco.",parsed.issues);return;}
+  result.textContent="Consultando possíveis duplicidades…";
+  let preview;try{preview=await api.post("/api/v1/moradores/importar/previa",{moradores:parsed.rows});}catch{throw new Error("Não foi possível validar o lote com a API. Nenhuma alteração realizada.");}
+  if(!active())return;
+  if(!preview||!Array.isArray(preview.linhas)||preview.total!==parsed.total||preview.linhas.length!==parsed.total||!Number.isSafeInteger(preview.novos)||!Number.isSafeInteger(preview.pendencias)||preview.novos+preview.pendencias!==parsed.total||preview.linhas.some((row,i)=>row?.linha!==i+1||!Object.hasOwn(labels,row.situacao)))throw new Error("Resposta de validação inválida.");
+  show(preview.total+" registro(s) · "+preview.novos+" novo(s) · "+preview.pendencias+" pendência(s). Somente conferência; nenhuma gravação.",preview.linhas);
+ }catch(error){if(active())result.textContent=error.message||"Falha ao validar arquivo.";}
+ finally{if(document.getElementById("mor-csv")===input){input.disabled=!moradoresPreviewPermission();button.disabled=!moradoresPreviewPermission();}}
+}
 function moradoresApplyPermissions(){
  const form=document.getElementById("mor-form");if(!form)return;
  const allowed=!moradoresSaving&&(moradorEditingId?moradoresCan("update"):moradoresCan("create"));
@@ -1235,6 +1295,7 @@ function moradoresApplyPermissions(){
  const block=document.getElementById("mor-filter-block"),search=document.getElementById("mor-filter-search"),filter=document.getElementById("mor-filter-submit");
  if(block)block.disabled=!moradoresCan("read");if(search)search.disabled=!moradoresCan("read");if(filter)filter.disabled=!moradoresCan("read");
  const condition=document.getElementById("mor-filter-condition");if(condition)condition.disabled=!moradoresCan("read");
+ for(const id of ["mor-csv","mor-preview"]){const node=document.getElementById(id);if(node)node.disabled=!moradoresPreviewPermission();}
 }
 function moradoresRenderIndicators(){
  const counts={total:moradoresItems.length,owner:0,tenant:0,unknown:0,other:0};
@@ -1417,9 +1478,11 @@ function moradoresView(){
   <p class="form-hint">A API retorna somente identificador, bloco, apartamento, nome e condição nesta listagem. Os demais dados são obtidos por consulta individual autenticada.</p>
  </section>
  <section class="panel" style="margin-top:16px">
-  <div class="api-toolbar"><div><strong style="font-size:13px">Importação de moradores</strong><div class="api-status">CSV / TXT — ainda indisponível</div></div><span class="tag">Importação em lote</span></div>
-  <div class="notice" style="margin:14px 0"><div class="notice-icon">⇧</div><div><strong>Importação mantida bloqueada</strong><p>O endpoint atual não limita tamanho do lote, não entrega erros por linha e não garante atomicidade. Não será chamado até existir prévia, validação, reconciliação de duplicidades e gravação transacional.</p></div></div>
-  <div class="api-form" style="grid-template-columns:minmax(0,1fr) auto;align-items:end"><div class="field"><label for="mor-csv">Arquivo CSV ou TXT</label><input id="mor-csv" type="file" accept=".csv,.txt,text/csv,text/plain" disabled></div><button type="button" class="action-btn primary" disabled>Validar e importar</button></div>
+  <div class="api-toolbar"><div><strong style="font-size:13px">Importação de moradores</strong><div class="api-status">CSV / TXT UTF-8 — prévia sem gravação</div></div><span class="tag">Importação em lote</span></div>
+  <div class="notice" style="margin:14px 0"><div class="notice-icon">⇧</div><div><strong>Conferência antes de importar</strong><p>Valide até 500 cadastros por arquivo de até 512 KB. A gravação permanece bloqueada nesta etapa. Os dados são enviados apenas à API autenticada para conferência.</p></div></div>
+  <div class="api-form" style="grid-template-columns:minmax(0,1fr) auto;align-items:end"><div class="field"><label for="mor-csv">Arquivo CSV ou TXT</label><input id="mor-csv" type="file" accept=".csv,.txt,text/csv,text/plain" disabled></div><button type="button" id="mor-preview" class="action-btn primary" disabled>Validar arquivo</button></div>
+  <p class="form-hint">Cabeçalho obrigatório: bloco;apartamento;nome. Campos opcionais: email;telefone;cpf;petNome;vagaGaragem;condicao;proprietarioNome;proprietarioTel. Use UTF-8.</p>
+  <div id="mor-preview-result" role="status" aria-live="polite"></div>
  </section>
  <section class="panel" style="margin-top:16px"><div class="section-head" style="margin-top:0"><h2>Limites e proteção de dados</h2><span>Contrato atual</span></div><ul style="margin:0;padding-left:18px;color:var(--soft);font-size:12px;line-height:1.9">
   <li>A listagem da API retorna somente bloco, apartamento, nome, condição e ID; CPF/RG e contatos ficam na consulta individual autenticada.</li>
@@ -1433,6 +1496,8 @@ function moradoresView(){
  document.getElementById("mor-form").addEventListener("submit",moradoresSave);
  document.getElementById("mor-condition").addEventListener("change",moradoresOwnerFields);
  document.getElementById("mor-cancel").addEventListener("click",()=>{moradoresResetForm();moradoresSetStatus("Edição cancelada.");});
+ document.getElementById("mor-preview").addEventListener("click",()=>void moradoresPreviewFile());
+ document.getElementById("mor-csv").addEventListener("change",()=>document.getElementById("mor-preview-result").replaceChildren());
  document.getElementById("mor-export").addEventListener("click",moradoresExportCSV);
  document.getElementById("mor-print").addEventListener("click",moradoresPrintReport);
  document.getElementById("mor-filter-form").addEventListener("submit",event=>{event.preventDefault();if(moradoresApiClient&&moradoresCan("read"))void moradoresLoad(moradoresApiClient);});
