@@ -210,6 +210,9 @@ create table if not exists bravo_shadow.estoque (
     status text not null default 'Ativo' check (status in ('Ativo', 'Inativo')),
     cor text not null default '',
     foto_path text not null default '',
+    fornecedor text not null default '',
+    origem text not null default '',
+    senha_cadeado text not null default '',
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now(),
     version bigint not null default 1 check (version >= 1)
