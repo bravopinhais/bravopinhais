@@ -43,7 +43,7 @@ class FakeCursor:
                 ]
             return
 
-        if sql.startswith("SELECT id, tipo, plano_conta_id, historico, valor, version FROM bravo_shadow.financeiro"):
+        if sql.startswith("SELECT id, tipo, plano_conta_id, historico, valor, version, competencia, vencimento, liquidacao, situacao FROM bravo_shadow.financeiro"):
             if "WHERE id = %s" in sql:
                 item = state.financial_titles.get(params[0])
                 self.rows = [self._finance_row(item)] if item else []
@@ -79,12 +79,14 @@ class FakeCursor:
             return
 
         if sql.startswith("INSERT INTO bravo_shadow.financeiro"): 
-            item_id, tipo, account_id, historico, amount = params
+            item_id, tipo, account_id, historico, amount, competencia, vencimento, liquidacao, situacao = params
             if account_id is not None and account_id not in state.plan_accounts:
                 raise self._db_error("23503")
             state.financial_titles[item_id] = {
                 "id": item_id, "tipo": tipo, "plano_conta_id": account_id,
                 "historico": historico, "valor": Decimal(amount), "version": 1,
+                "competencia": competencia, "vencimento": vencimento,
+                "liquidacao": liquidacao, "situacao": situacao,
             }
             self.rowcount = 1
             self.connection.successful_mutations.append(sql)
@@ -103,7 +105,7 @@ class FakeCursor:
             return
 
         if sql.startswith("UPDATE bravo_shadow.financeiro SET"):
-            tipo, account_id, historico, amount, item_id, expected = params
+            tipo, account_id, historico, amount, competencia, vencimento, liquidacao, situacao, item_id, expected = params
             item = state.financial_titles.get(item_id)
             if item and item["version"] == expected:
                 if account_id is not None and account_id not in state.plan_accounts:
@@ -111,6 +113,8 @@ class FakeCursor:
                 item.update(
                     tipo=tipo, plano_conta_id=account_id, historico=historico,
                     valor=Decimal(amount), version=expected + 1,
+                    competencia=competencia, vencimento=vencimento,
+                    liquidacao=liquidacao, situacao=situacao,
                 )
                 self.rowcount = 1
                 self.connection.successful_mutations.append(sql)
@@ -138,6 +142,8 @@ class FakeCursor:
         return (
             item["id"], item["tipo"], item["plano_conta_id"], item["historico"],
             item["valor"], item["version"],
+            item.get("competencia"), item.get("vencimento"),
+            item.get("liquidacao"), item.get("situacao"),
         )
 
     @staticmethod
@@ -335,3 +341,22 @@ def test_postgres_routes_reject_unknown_account_reference(postgres_api):
     assert response.status_code == 409
     assert "Plano de Contas" in response.json()["detail"]
     assert state.financial_titles == {}
+
+
+
+def test_finance_metadata_survives_legacy_update(postgres_api):
+    client, _, _ = postgres_api
+    created = client.post("/api/v1/financeiro", json={
+        "tipo": "Receber", "historico": "Cota", "valor": "100.00",
+        "competencia": "2026-12-01", "vencimento": "2026-12-10",
+        "situacao": "Liquidado", "liquidacao": "2026-12-09",
+    })
+    assert created.status_code == 201
+    title = created.json()
+    updated = client.put(f"/api/v1/financeiro/{title['id']}",
+        headers={"If-Match": created.headers["etag"]},
+        json={"tipo": "Receber", "historico": "Cota revisada", "valor": "120.00"})
+    assert updated.status_code == 200
+    for field in ("competencia", "vencimento", "situacao", "liquidacao"):
+        assert updated.json()[field] == title[field]
+        assert client.get("/api/v1/financeiro").json()[0][field] == title[field]
