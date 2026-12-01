@@ -32,6 +32,7 @@ class DashboardSummary:
     valor_receber: Decimal
     valor_pagar: Decimal
     diferenca_titulos: Decimal
+    financeiro_mensal: dict
 
 
 class DashboardService:
@@ -92,6 +93,29 @@ class DashboardService:
                 level = "adequado"
             stock[level] += 1
 
+        monthly = {}
+        for mode, field in (("competencia", "competencia"), ("liquidacao", "liquidacao")):
+            values = {}
+            omitted = 0
+            for item in titulos:
+                state = getattr(item, "situacao", None)
+                if item.tipo not in ("Receber", "Pagar"):
+                    continue
+                if mode == "competencia" and state == "Cancelado":
+                    continue
+                if mode == "liquidacao" and state != "Liquidado":
+                    continue
+                day = getattr(item, field, None)
+                if day is None:
+                    omitted += 1
+                    continue
+                month = day.strftime("%Y-%m")
+                entry = values.setdefault(month, {"mes": month, "receber": Decimal("0.00"), "pagar": Decimal("0.00")})
+                entry[item.tipo.lower()] += item.valor
+            keys = sorted(values)
+            monthly[mode] = {"meses": [values[key] for key in keys[-24:]],
+                             "sem_data": omitted, "meses_omitidos": max(0, len(keys) - 24)}
+
         return DashboardSummary(
             total_formas_monetarias=len(formas),
             total_contas_plano=len(contas),
@@ -107,4 +131,5 @@ class DashboardService:
             valor_receber=valor_receber,
             valor_pagar=valor_pagar,
             diferenca_titulos=valor_receber - valor_pagar,
+            financeiro_mensal=monthly,
         )
