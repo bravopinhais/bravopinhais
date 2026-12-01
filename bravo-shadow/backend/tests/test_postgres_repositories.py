@@ -90,12 +90,12 @@ def test_finance_repository_converts_empty_account_to_null_and_decimal():
 
     sql, params = connection.calls[0]
     assert "INSERT INTO bravo_shadow.financeiro" in sql
-    assert params == ("fin_1", "Receber", None, "Cota", Decimal("10.25"))
+    assert params == ("fin_1", "Receber", None, "Cota", Decimal("10.25"), None, None, None, None)
     assert connection.commits == 1
 
 
 def test_finance_repository_maps_null_account_to_legacy_empty_string():
-    connection = FakeConnection(rows=[("fin_1", "Pagar", None, "Água", Decimal("8.50"), 6)])
+    connection = FakeConnection(rows=[("fin_1", "Pagar", None, "Água", Decimal("8.50"), 6, None, None, None, None)])
     repository = PostgresFinanceiroRepository(factory_for(connection))
 
     result = repository.get("fin_1")
