@@ -69,7 +69,7 @@ function isCadastroMutation(method, path) {
     !/\/(?:desativar|excluir|cancelar|concluir|aprovar|rejeitar)(?:\/|$)/.test(path);
 }
 
-export function createBravoApiClient({ apiBase, getAuthorizationHeader, onExpired = () => {}, browserSession = false } = {}) {
+export function createBravoApiClient({ apiBase, getAuthorizationHeader, onExpired = () => {}, browserSession = false, offlineStore = null, offlineOwner = null } = {}) {
   const base = normalizeApiBase(apiBase);
   if (browserSession && new URL(base).origin !== window.location.origin) {
     throw new BravoApiError("A sessão do navegador exige a mesma origem.");
@@ -82,6 +82,36 @@ export function createBravoApiClient({ apiBase, getAuthorizationHeader, onExpire
   // nem repetir solicitações com resultado desconhecido.
   const pending = new Map();
   const safeCatalogs = new Set(["/api/v1/categorias", "/api/v1/motivos-acerto-estoque"]);
+  const ttl = 24 * 60 * 60 * 1000;
+  const draftId = (path, name) => path + ":" + name.normalize("NFKC").trim().toLocaleLowerCase("pt-BR");
+  let persisted = false;
+  function persistPending() {
+    if (!offlineStore) return false;
+    try {
+      offlineStore.save([...pending.values()].map(item => ({
+        path:item.path, nome:item.body.nome, created:item.created,
+        uncertain:item.uncertain || item.busy
+      })));
+      return true;
+    } catch {
+      showSaveFeedback("Não foi possível guardar os rascunhos no dispositivo. Mantenha a página aberta.", true);
+      return false;
+    }
+  }
+  if (browserSession && offlineStore) {
+    try {
+      const records = offlineStore.load();
+      for (const item of records.slice(0, 50)) {
+        if (safeCatalogs.has(item?.path) && typeof item.nome === "string" &&
+            item.nome.trim() && item.nome.length <= 200 &&
+            Number.isFinite(item.created) && item.created <= Date.now() && Date.now() - item.created < ttl) {
+          pending.set(draftId(item.path,item.nome), {path:item.path, body:{nome:item.nome.trim()},
+            created:item.created, busy:false, uncertain:item.uncertain === true});
+        }
+      }
+      persisted = persistPending();
+    } catch { persisted = false; }
+  }
   function renderPending() {
     if (typeof document === "undefined" || !document.body) return;
     let panel = document.getElementById("sgcondo-offline-pending");
@@ -97,7 +127,7 @@ export function createBravoApiClient({ apiBase, getAuthorizationHeader, onExpire
     panel.hidden = !pending.size;
     if (!pending.size) return;
     const title = document.createElement("strong");
-    title.textContent = pending.size + " rascunho(s) offline — mantenha esta página aberta";
+    title.textContent = pending.size + (persisted ? " rascunho(s) neste dispositivo — validade 24h" : " rascunho(s) offline — mantenha esta página aberta");
     panel.append(title);
     for (const [key, item] of pending) {
       const row = document.createElement("div");
@@ -111,8 +141,14 @@ export function createBravoApiClient({ apiBase, getAuthorizationHeader, onExpire
         if (item.busy || item.uncertain || navigator.onLine === false) return;
         if (!window.confirm("Confira se este cadastro já existe. Enviar agora?")) return;
         item.busy = true;
+        persisted = persistPending();
         renderPending();
         try {
+          if (offlineOwner) {
+            const identity = await request("GET", "/api/v1/auth/me");
+            if (identity?.email?.trim().toLowerCase() !== offlineOwner || identity?.status !== "Ativo")
+              throw new BravoApiError("A conta atual não corresponde ao rascunho.", {status:403});
+          }
           const existing = await request("GET", item.path);
           if (!Array.isArray(existing)) throw new BravoApiError("Não foi possível consultar os cadastros existentes.", {status: 409});
           const normalize = value => String(value ?? "").normalize("NFKC").trim().toLocaleLowerCase("pt-BR");
@@ -130,6 +166,7 @@ export function createBravoApiClient({ apiBase, getAuthorizationHeader, onExpire
           showSaveFeedback(item.uncertain ? "Gravação não confirmada. Confira a lista antes de descartar o rascunho." : "Sincronização recusada. Rascunho mantido.", true);
         } finally {
           item.busy = false;
+          persisted = persistPending();
           renderPending();
         }
       };
@@ -140,6 +177,7 @@ export function createBravoApiClient({ apiBase, getAuthorizationHeader, onExpire
       discard.onclick = () => {
         if (!item.busy && window.confirm("Descartar este rascunho local?")) {
           pending.delete(key);
+          persisted = persistPending();
           renderPending();
         }
       };
@@ -154,9 +192,11 @@ export function createBravoApiClient({ apiBase, getAuthorizationHeader, onExpire
     });
     window.addEventListener("offline", renderPending);
     window.addEventListener("beforeunload", event => {
-      if (pending.size) { event.preventDefault(); event.returnValue = ""; }
+      if (pending.size && (!persisted || [...pending.values()].some(item => item.busy))) { event.preventDefault(); event.returnValue = ""; }
     });
   }
+
+  if (browserSession) renderPending();
 
   async function request(method, path, body, options = {}) {
     const cadastro = isCadastroMutation(method, path);
@@ -171,12 +211,13 @@ export function createBravoApiClient({ apiBase, getAuthorizationHeader, onExpire
       if (browserSession && method === "POST" && !options.offlineRetry && safeCatalogs.has(path) &&
           body && Object.keys(body).length === 1 && typeof body.nome === "string" &&
           body.nome.trim() && body.nome.length <= 200 && typeof window !== "undefined" &&
-          window.confirm("Guardar este cadastro como rascunho temporário nesta página?")) {
+          window.confirm(offlineStore ? "Guardar um rascunho por até 24 horas neste dispositivo? Use apenas nomes de categorias sem dados pessoais ou confidenciais e somente em dispositivo de confiança." : "Guardar este cadastro como rascunho temporário nesta página?")) {
         const key = path + ":" + body.nome.normalize("NFKC").trim().toLocaleLowerCase("pt-BR");
-        if (!pending.has(key)) pending.set(key, {path, body:{nome:body.nome.trim()}, busy:false, uncertain:false});
+        if (!pending.has(key)) pending.set(key, {path, body:{nome:body.nome.trim()}, busy:false, uncertain:false, created:Date.now()});
+        persisted = persistPending();
         renderPending();
-        showSaveFeedback("Rascunho offline guardado nesta página. Ainda não foi salvo na nuvem.", true);
-        throw new BravoApiError("Rascunho temporário guardado. Sincronize quando a conexão voltar.");
+        showSaveFeedback(persisted ? "Rascunho guardado neste dispositivo. Ainda não foi salvo na nuvem." : "Rascunho guardado apenas nesta página. Ainda não foi salvo na nuvem.", true);
+        throw new BravoApiError("Rascunho guardado. Sincronize quando a conexão voltar.");
       }
       showSaveFeedback("Sem conexão. O cadastro ainda não foi salvo. Mantenha o formulário aberto e tente novamente.", true);
       throw new BravoApiError("Sem conexão. O cadastro ainda não foi salvo.");
