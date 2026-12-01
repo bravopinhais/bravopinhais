@@ -1,3 +1,5 @@
+import os
+
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 
 from app.core.authorization import AuthenticatedPrincipal, require_capability_dependency
@@ -106,7 +108,15 @@ def preview_resident_import(
     if len(batch.moradores) > 500:
         raise HTTPException(status_code=422, detail="Limite de 500 cadastros por lote.")
     audit_resident_read(request, reader, "list")
-    return preview_import(batch.moradores, get_service(request).list())
+    service = get_service(request)
+    result = preview_import(batch.moradores, service.list())
+    result["gravacao_habilitada"] = (
+        os.environ.get("BRAVO_ENABLE_RESIDENT_BATCH_IMPORT", "").strip() == "1"
+        and service.audit_sink is not None
+        and callable(getattr(service.audit_sink, "append_in_transaction", None))
+        and callable(getattr(service.repository, "import_batch_audited", None))
+    )
+    return result
 
 
 @router.post("/importar", status_code=status.HTTP_200_OK)
