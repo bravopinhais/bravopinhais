@@ -185,7 +185,12 @@ def test_catalog_create_audit_uses_same_transaction(repository_type, item, item_
 
     repository.add_audited(item_id, item, event, sink)
 
-    assert table in connection.calls[0][0]
+    assert "pg_advisory_xact_lock" in connection.calls[0][0]
+    assert connection.calls[0][1] == ("bravo_shadow." + table,)
+    assert "lower(btrim(nome))" in connection.calls[1][0]
+    assert connection.calls[1][1] == (item.nome,)
+    assert "INSERT INTO bravo_shadow." + table in connection.calls[2][0]
+    assert connection.calls[2][1] == (item_id, item.nome)
     assert sink.connection is connection
     assert sink.events == [event]
     assert connection.commits == 1
@@ -277,3 +282,45 @@ def test_document_audit_failure_rolls_back_mutation(operation):
 
     assert connection.commits == 0
     assert connection.rollbacks == 1
+
+
+@pytest.mark.parametrize(
+    ("repository_type", "item"),
+    [
+        (PostgresCategoriasRepository, Categoria(id="cat_new", nome="Financeiro")),
+        (PostgresMotivosAcertoRepository, MotivoAcerto(id="mot_new", nome="Quebra")),
+    ],
+)
+def test_duplicate_catalog_create_rolls_back_without_insert_or_audit(repository_type, item):
+    connection = Connection(row=("existing_id",))
+    sink = AuditSink()
+    repository = repository_type(factory(connection))
+    with pytest.raises(HTTPException) as error:
+        repository.add_audited(item.id, item, object(), sink)
+    assert error.value.status_code == 409
+    assert len(connection.calls) == 2
+    assert "pg_advisory_xact_lock" in connection.calls[0][0]
+    assert not any("INSERT INTO" in sql for sql, _ in connection.calls)
+    assert sink.events == []
+    assert connection.commits == 0
+    assert connection.rollbacks == 1
+    assert connection.closed == 1
+
+
+@pytest.mark.parametrize(
+    ("repository_type", "item"),
+    [
+        (PostgresCategoriasRepository, Categoria(id="cat_new", nome="Financeiro")),
+        (PostgresMotivosAcertoRepository, MotivoAcerto(id="mot_new", nome="Quebra")),
+    ],
+)
+def test_catalog_create_audit_failure_rolls_back_insert(repository_type, item):
+    connection = Connection()
+    sink = AuditSink(fail=True)
+    repository = repository_type(factory(connection))
+    with pytest.raises(RuntimeError, match="audit insert failed"):
+        repository.add_audited(item.id, item, object(), sink)
+    assert any("INSERT INTO" in sql for sql, _ in connection.calls)
+    assert connection.commits == 0
+    assert connection.rollbacks == 1
+    assert connection.closed == 1
