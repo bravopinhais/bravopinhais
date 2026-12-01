@@ -195,12 +195,13 @@ export async function initializeGoogleSession({
 
   googleId.renderButton(buttonElement, {
     type: "standard",
-    theme: "filled_black",
+    theme: "filled_blue",
     size: "large",
-    text: "signin_with",
-    shape: "rectangular",
+    text: "continue_with",
+    shape: "pill",
     logo_alignment: "left",
-    width: Math.max(220, Math.min(320, buttonElement.clientWidth || 320)),
+    locale: "pt-BR",
+    width: Math.min(400, buttonElement.clientWidth || 320),
   });
 
   return {
