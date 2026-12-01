@@ -85,6 +85,8 @@ export function createBravoApiClient({ apiBase, getAuthorizationHeader, onExpire
   const ttl = 24 * 60 * 60 * 1000;
   const draftId = (path, name) => path + ":" + name.normalize("NFKC").trim().toLocaleLowerCase("pt-BR");
   let persisted = false;
+  let automaticSync = false;
+  let automaticRunning = false;
   function persistPending() {
     if (!offlineStore) return false;
     try {
@@ -129,6 +131,17 @@ export function createBravoApiClient({ apiBase, getAuthorizationHeader, onExpire
     const title = document.createElement("strong");
     title.textContent = pending.size + (persisted ? " rascunho(s) neste dispositivo — validade 24h" : " rascunho(s) offline — mantenha esta página aberta");
     panel.append(title);
+    const autoLabel = document.createElement("label");
+    const auto = document.createElement("input");
+    auto.type = "checkbox";
+    auto.checked = automaticSync;
+    auto.disabled = automaticRunning || !offlineOwner;
+    auto.onchange = () => {
+      automaticSync = auto.checked;
+      if (automaticSync) void syncPendingAutomatically();
+    };
+    autoLabel.append(auto, document.createTextNode(" Sincronizar automaticamente nesta sessão"));
+    panel.append(autoLabel);
     for (const [key, item] of pending) {
       const row = document.createElement("div");
       const label = document.createElement("span");
@@ -137,9 +150,17 @@ export function createBravoApiClient({ apiBase, getAuthorizationHeader, onExpire
       send.type = "button";
       send.textContent = item.uncertain ? "Verifique na lista" : "Sincronizar";
       send.disabled = item.busy || item.uncertain || navigator.onLine === false;
-      send.onclick = async () => {
+      item.send = async (automatic = false) => {
         if (item.busy || item.uncertain || navigator.onLine === false) return;
-        if (!window.confirm("Confira se este cadastro já existe. Enviar agora?")) return;
+        if (automatic && (!automaticSync || !offlineOwner)) return;
+        if (!automatic && !window.confirm("Confira se este cadastro já existe. Enviar agora?")) return;
+        if (Date.now() - item.created >= ttl) {
+          pending.delete(key);
+          persisted = persistPending();
+          renderPending();
+          showSaveFeedback("Rascunho vencido. Faça um novo cadastro.", true);
+          return;
+        }
         item.busy = true;
         persisted = persistPending();
         renderPending();
@@ -170,6 +191,7 @@ export function createBravoApiClient({ apiBase, getAuthorizationHeader, onExpire
           renderPending();
         }
       };
+      send.onclick = () => void item.send(false);
       const discard = document.createElement("button");
       discard.type = "button";
       discard.textContent = "Descartar";
@@ -185,10 +207,26 @@ export function createBravoApiClient({ apiBase, getAuthorizationHeader, onExpire
       panel.append(row);
     }
   }
+  async function syncPendingAutomatically() {
+    if (!automaticSync || automaticRunning || !offlineOwner || navigator.onLine === false) return;
+    automaticRunning = true;
+    try {
+      for (const item of [...pending.values()]) {
+        if (!automaticSync || navigator.onLine === false) break;
+        if (!item.busy && !item.uncertain && typeof item.send === "function") await item.send(true);
+      }
+    } finally {
+      automaticRunning = false;
+      renderPending();
+    }
+  }
   if (typeof window !== "undefined") {
     if (browserSession) window.addEventListener("online", () => {
       renderPending();
-      if (pending.size) showSaveFeedback("Conexão restabelecida. Confira os cadastros pendentes e sincronize.", true);
+      if (pending.size) {
+        if (automaticSync) void syncPendingAutomatically();
+        else showSaveFeedback("Conexão restabelecida. Confira os cadastros pendentes e sincronize.", true);
+      }
     });
     window.addEventListener("offline", renderPending);
     window.addEventListener("beforeunload", event => {
