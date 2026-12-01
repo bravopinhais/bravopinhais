@@ -727,6 +727,8 @@ function estoqueApplyPermissions(){
  for(const id of ["est-checklist","est-export","est-export-status","est-labels"]){const el=document.getElementById(id);if(el)el.disabled=!estoqueApiClient||!estoqueCan("read");}
  const form=document.getElementById("est-form");if(!form)return;
  const allowed=estoqueCan(estoqueEditingId?"update":"create");
+ const scanCode=document.getElementById("est-scan-code");if(scanCode)scanCode.disabled=!estoqueApiClient||!allowed;
+ const scanSearch=document.getElementById("est-scan-search");if(scanSearch)scanSearch.disabled=!estoqueApiClient||!estoqueCan("read");
  form.querySelectorAll("input,select").forEach(input=>{input.disabled=!allowed||input.type==="file";});
  const photoPath=document.getElementById("est-foto-path");if(photoPath)photoPath.disabled=true;
  const save=document.getElementById("est-save");if(save){save.disabled=!allowed;save.textContent=estoqueEditingId?"Salvar alterações":"Salvar produto";}
@@ -840,9 +842,45 @@ async function estoqueSave(event){
  }finally{estoqueApplyPermissions();}
 }
 window.addEventListener("bravo:session-ready",event=>{const api=event.detail?.api;if(!api||typeof api.get!=="function"||typeof api.post!=="function"||typeof api.put!=="function")return;estoqueApiClient=api;if(moduloAtual==="estoque")void estoqueLoad(api);estoqueApplyPermissions();});
-window.addEventListener("bravo:session-ended",()=>{estoqueApiClient=null;estoqueRequestSequence+=1;estoqueRequestController?.abort();estoqueRequestController=null;estoqueItems=[];estoqueEditingId=null;if(moduloAtual==="estoque")estoqueView();});
+window.addEventListener("bravo:session-ended",()=>{estoqueScannerClose?.();estoqueApiClient=null;estoqueRequestSequence+=1;estoqueRequestController?.abort();estoqueRequestController=null;estoqueItems=[];estoqueEditingId=null;if(moduloAtual==="estoque")estoqueView();});
 // Checklist de entrega/devolução recuperado do legado; somente leitura.
 // Code 39: printable subset, no invented identifier or remote service.
+let estoqueScannerClose=null;
+async function estoqueScan(targetId){
+ const target=document.getElementById(targetId);
+ const allowed=()=>estoqueApiClient&&moduloAtual==="estoque"&&target?.isConnected&&!target.disabled&&estoqueCan(targetId==="est-search"?"read":(estoqueEditingId?"update":"create"));
+ if(!allowed())return;
+ if(!window.BarcodeDetector||!navigator.mediaDevices?.getUserMedia){estoqueSetStatus("Scanner indisponível neste navegador. Digite o código ou use um leitor externo.","err");target.focus();return;}
+ estoqueScannerClose?.();
+ const dialog=document.createElement("dialog");Object.assign(dialog.style,{width:"min(480px,94vw)",background:"var(--panel,#171b22)",color:"var(--text,#e5e7eb)",borderRadius:"14px",padding:"16px"});
+ const title=document.createElement("h2");title.textContent="Scanner de código de barras";
+ const hint=document.createElement("p");hint.textContent="Autorize a câmera e posicione o código diante dela.";
+ const video=document.createElement("video");video.autoplay=true;video.muted=true;video.playsInline=true;video.style.width="100%";
+ const cancel=document.createElement("button");cancel.type="button";cancel.className="action-btn";cancel.textContent="Cancelar";
+ dialog.append(title,hint,video,cancel);document.body.append(dialog);
+ let stopped=false,stream=null,timer=null,watch=null;
+ const cleanup=()=>{if(stopped)return;stopped=true;clearTimeout(timer);clearInterval(watch);stream?.getTracks().forEach(t=>t.stop());video.srcObject=null;window.removeEventListener("pagehide",cleanup);document.removeEventListener("visibilitychange",visibility);if(dialog.open)dialog.close();dialog.remove();if(estoqueScannerClose===cleanup)estoqueScannerClose=null;};
+ const visibility=()=>{if(document.hidden)cleanup();};
+ estoqueScannerClose=cleanup;cancel.onclick=cleanup;dialog.addEventListener("close",cleanup);window.addEventListener("pagehide",cleanup);document.addEventListener("visibilitychange",visibility);watch=setInterval(()=>{if(!allowed())cleanup();},250);
+ try{
+  dialog.showModal();
+  const supported=await window.BarcodeDetector.getSupportedFormats();
+  const formats=["code_39","code_128","ean_13","ean_8","upc_a","upc_e","itf","qr_code","codabar"].filter(f=>supported.includes(f));
+  if(!formats.length)throw new Error("Nenhum formato compatível.");
+  if(stopped||!allowed()){cleanup();return;}
+  const detector=new window.BarcodeDetector({formats});
+  const acquired=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:"environment"}}});
+  if(stopped||!allowed()){acquired.getTracks().forEach(t=>t.stop());cleanup();return;}
+  stream=acquired;video.srcObject=stream;await video.play();
+  hint.textContent="Aponte a câmera para a etiqueta. A leitura é realizada neste dispositivo.";
+  const scan=async()=>{if(stopped||!allowed()){cleanup();return;}try{
+   if(video.readyState>=2){const found=await detector.detect(video);if(stopped||!allowed()){cleanup();return;}const value=found.find(x=>typeof x.rawValue==="string"&&x.rawValue.length>0&&x.rawValue.length<=100&&!/[\\x00-\\x1f\\x7f]/.test(x.rawValue))?.rawValue;
+   if(value){target.value=value;cleanup();target.dispatchEvent(new Event("input",{bubbles:true}));target.focus();estoqueSetStatus("Código lido com sucesso.","ok");return;}}
+   timer=setTimeout(scan,180);
+  }catch{cleanup();estoqueSetStatus("Não foi possível ler o código. Tente novamente ou digite manualmente.","err");}};
+  void scan();
+ }catch{if(!stopped){cleanup();estoqueSetStatus("Câmera indisponível ou acesso não autorizado. Digite o código manualmente.","err");target.focus();}}
+}
 function estoqueBarcode39(value,doc){
  const chars="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-. $/+%*";
  const patterns=["nnnwwnwnn","wnnwnnnnw","nnwwnnnnw","wnwwnnnnn","nnnwwnnnw","wnnwwnnnn","nnwwwnnnn","nnnwnnwnw","wnnwnnwnn","nnwwnnwnn","wnnnnwnnw","nnwnnwnnw","wnwnnwnnn","nnnnwwnnw","wnnnwwnnn","nnwnwwnnn","nnnnnwwnw","wnnnnwwnn","nnwnnwwnn","nnnnwwwnn","wnnnnnnww","nnwnnnnww","wnwnnnnwn","nnnnwnnww","wnnnwnnwn","nnwnwnnwn","nnnnnnwww","wnnnnnwwn","nnwnnnwwn","nnnnwnwwn","wwnnnnnnw","nwwnnnnnw","wwwnnnnnn","nwnnwnnnw","wwnnwnnnn","nwwnwnnnn","nwnnnnwnw","wwnnnnwnn","nwwnnnwnn","nwnwnwnnn","nwnwnnnwn","nwnnnwnwn","nnnwnwnwn","nwnnwnwnn"];
@@ -944,7 +982,7 @@ function estoqueView(){
   <div class="section-head"><h2>Novo item / produto</h2><span>Cadastro ampliado</span></div>
   <form class="api-form" id="est-form" style="grid-template-columns:repeat(2,minmax(0,1fr))">
    <div class="field"><label for="est-item">Item / descrição</label><input id="est-item" name="item" required maxlength="180" disabled></div>
-   <div class="field"><label for="est-etiqueta">Etiqueta / código de barras</label><input id="est-etiqueta" name="etiqueta" maxlength="100" disabled></div>
+   <div class="field"><label for="est-etiqueta">Etiqueta / código de barras</label><input id="est-etiqueta" name="etiqueta" maxlength="100" disabled><button type="button" class="action-btn" id="est-scan-code" disabled>Ler pela câmera</button></div>
    <div class="field"><label for="est-marca">Marca</label><input id="est-marca" name="marca" maxlength="120" disabled></div>
    <div class="field"><label for="est-linha">Linha</label><input id="est-linha" name="linha" maxlength="120" disabled></div>
    <div class="field"><label for="est-fabricante">Fabricante</label><input id="est-fabricante" name="fabricante" maxlength="160" disabled></div>
@@ -967,7 +1005,7 @@ function estoqueView(){
   <div class="api-toolbar"><div><strong style="font-size:13px">Visão geral do inventário</strong><div class="api-status">Indicadores dependem da consulta autenticada</div></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button id="est-checklist" class="action-btn" type="button" disabled>Checklist PDF</button><button id="est-export" class="action-btn" type="button" disabled>Exportar CSV</button><button id="est-labels" class="action-btn" type="button" disabled>Imprimir etiquetas</button></div></div>
   <div class="stats-grid" style="margin:12px 0"><div class="stat-card"><span>Estoque adequado</span><strong id="est-count-ok">—</strong></div><div class="stat-card"><span>Estoque crítico</span><strong id="est-count-low">—</strong></div><div class="stat-card"><span>Estoque excedente</span><strong id="est-count-high">—</strong></div></div>
   <div class="api-form" style="grid-template-columns:repeat(3,minmax(0,1fr));align-items:end">
-   <div class="field"><label for="est-search">Pesquisar item / código / marca</label><input id="est-search" name="busca" disabled></div>
+   <div class="field"><label for="est-search">Pesquisar item / código / marca</label><input id="est-search" name="busca" disabled><button type="button" class="action-btn" id="est-scan-search" disabled>Buscar pela câmera</button></div>
    <div class="field"><label for="est-filter">Situação</label><select id="est-filter" disabled><option>Todos</option><option>Adequado</option><option>Crítico</option><option>Excedente</option></select></div>
    <div class="field"><label for="est-sector-filter">Setor</label><input id="est-sector-filter" disabled></div><div class="field"><label for="est-export-status">Status para exportação</label><select id="est-export-status" disabled><option>Ativo</option><option>Inativo</option><option>Todos</option></select></div>
   </div>
@@ -980,13 +1018,15 @@ function estoqueView(){
    <li>O backend aceita marca, linha, fabricante, data de cadastro, setor, unidade, valor unitário, status, cor e referência de foto.</li>
    <li>Produtos com movimentações não podem ter o saldo alterado pelo cadastro; utilizar Acerto de Estoque.</li>
    <li>Produtos com movimentações não podem ser excluídos pelo serviço atual.</li>
-   <li>Scanner por câmera e gestão de arquivos/fotos ainda não estão integrados à tela Shadow.</li><li>A foto existente é preservada na edição, mas upload e armazenamento de novas imagens ainda não estão implementados.</li>
+   <li>Gestão de arquivos/fotos ainda não está integrada à tela Shadow.</li><li>A foto existente é preservada na edição, mas upload e armazenamento de novas imagens ainda não estão implementados.</li>
    <li>Consulta, cadastro e edição usam estoque:read/create/update; exclusão física não é oferecida na interface.</li>
   </ul>
  </section>`;
  document.getElementById("est-checklist").addEventListener("click",estoqueChecklist);
  document.getElementById("est-export").addEventListener("click",estoqueExportSector);
  document.getElementById("est-labels").addEventListener("click",()=>estoquePrintLabels());
+ document.getElementById("est-scan-code").addEventListener("click",()=>void estoqueScan("est-etiqueta"));
+ document.getElementById("est-scan-search").addEventListener("click",()=>void estoqueScan("est-search"));
  document.getElementById("est-form").addEventListener("submit",estoqueSave);
  document.getElementById("est-cancel").addEventListener("click",estoqueResetForm);
  for(const id of ["est-search","est-filter","est-sector-filter"]){document.getElementById(id).addEventListener("input",estoqueRenderRows);}
