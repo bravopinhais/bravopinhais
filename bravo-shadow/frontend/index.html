@@ -724,7 +724,7 @@ function estoqueLevel(item){
  return "Adequado";
 }
 function estoqueApplyPermissions(){
- for(const id of ["est-checklist","est-export","est-export-status"]){const el=document.getElementById(id);if(el)el.disabled=!estoqueApiClient||!estoqueCan("read");}
+ for(const id of ["est-checklist","est-export","est-export-status","est-labels"]){const el=document.getElementById(id);if(el)el.disabled=!estoqueApiClient||!estoqueCan("read");}
  const form=document.getElementById("est-form");if(!form)return;
  const allowed=estoqueCan(estoqueEditingId?"update":"create");
  form.querySelectorAll("input,select").forEach(input=>{input.disabled=!allowed||input.type==="file";});
@@ -776,6 +776,7 @@ function estoqueRenderRows(){
   for(const value of values){const cell=document.createElement("td");cell.textContent=String(value??"—");row.append(cell);}
   const actions=document.createElement("td"),wrap=document.createElement("div");wrap.className="row-actions";
   if(estoqueCan("update")){const edit=document.createElement("button");edit.type="button";edit.className="action-btn";edit.textContent="Editar";edit.addEventListener("click",()=>estoqueStartEdit(item.id));wrap.append(edit);}
+  if(estoqueCan("read")){const label=document.createElement("button");label.type="button";label.className="action-btn";label.textContent="Etiqueta";label.addEventListener("click",()=>estoquePrintLabels(item.id));wrap.append(label);}
   actions.append(wrap);row.append(actions);tbody.append(row);
   void estoqueRenderPhoto(photoCell,item);
  }
@@ -841,6 +842,38 @@ async function estoqueSave(event){
 window.addEventListener("bravo:session-ready",event=>{const api=event.detail?.api;if(!api||typeof api.get!=="function"||typeof api.post!=="function"||typeof api.put!=="function")return;estoqueApiClient=api;if(moduloAtual==="estoque")void estoqueLoad(api);estoqueApplyPermissions();});
 window.addEventListener("bravo:session-ended",()=>{estoqueApiClient=null;estoqueRequestSequence+=1;estoqueRequestController?.abort();estoqueRequestController=null;estoqueItems=[];estoqueEditingId=null;if(moduloAtual==="estoque")estoqueView();});
 // Checklist de entrega/devolução recuperado do legado; somente leitura.
+// Code 39: printable subset, no invented identifier or remote service.
+function estoqueBarcode39(value,doc){
+ const chars="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-. $/+%*";
+ const patterns=["nnnwwnwnn","wnnwnnnnw","nnwwnnnnw","wnwwnnnnn","nnnwwnnnw","wnnwwnnnn","nnwwwnnnn","nnnwnnwnw","wnnwnnwnn","nnwwnnwnn","wnnnnwnnw","nnwnnwnnw","wnwnnwnnn","nnnnwwnnw","wnnnwwnnn","nnwnwwnnn","nnnnnwwnw","wnnnnwwnn","nnwnnwwnn","nnnnwwwnn","wnnnnnnww","nnwnnnnww","wnwnnnnwn","nnnnwnnww","wnnnwnnwn","nnwnwnnwn","nnnnnnwww","wnnnnnwwn","nnwnnnwwn","nnnnwnwwn","wwnnnnnnw","nwwnnnnnw","wwwnnnnnn","nwnnwnnnw","wwnnwnnnn","nwwnwnnnn","nwnnnnwnw","wwnnnnwnn","nwwnnnwnn","nwnwnwnnn","nwnwnnnwn","nwnnnwnwn","nnnwnwnwn","nwnnwnwnn"];
+ const text=String(value??"");if(!text||text.length>40||[...text].some(c=>c==="*"||!chars.includes(c)))return null;
+ const ns="http://www.w3.org/2000/svg",svg=doc.createElementNS(ns,"svg");
+ let x=12;
+ for(const c of "*"+text+"*"){
+  const pattern=patterns[chars.indexOf(c)];
+  for(let i=0;i<9;i++){const w=pattern[i]==="w"?3:1;if(i%2===0){const bar=doc.createElementNS(ns,"rect");bar.setAttribute("x",String(x));bar.setAttribute("y","0");bar.setAttribute("width",String(w));bar.setAttribute("height","48");bar.setAttribute("fill","#000");svg.append(bar);}x+=w;}x++;
+ }
+ svg.setAttribute("viewBox","0 0 "+(x+12)+" 48");svg.setAttribute("role","img");svg.setAttribute("aria-label","Código de barras "+text);svg.style.width=(x+12)*0.34+"mm";svg.style.maxWidth="100%";svg.style.height="18mm";return svg;
+}
+function estoquePrintLabels(singleId=null){
+ if(!estoqueApiClient||!estoqueCan("read"))return;
+ const search=(document.getElementById("est-search")?.value||"").trim().toLocaleLowerCase("pt-BR");
+ const sector=(document.getElementById("est-sector-filter")?.value||"").trim().toLocaleLowerCase("pt-BR");
+ const level=document.getElementById("est-filter")?.value||"Todos";
+ const items=estoqueItems.filter(i=>singleId!==null?i.id===singleId:i.status!=="Inativo"&&(!sector||String(i.setor||"").toLocaleLowerCase("pt-BR").includes(sector))&&(!search||[i.item,i.etiqueta,i.marca,i.linha,i.fabricante].some(v=>String(v||"").toLocaleLowerCase("pt-BR").includes(search)))&&(level==="Todos"||estoqueLevel(i)===level));
+ if(!items.length){estoqueSetStatus("Nenhum produto encontrado para impressão.","err");return;}
+ if(items.length>200){estoqueSetStatus("Filtre até 200 produtos por impressão.","err");return;}
+ if(!window.confirm("Gerar uma etiqueta por produto selecionado ("+items.length+")?"))return;
+ const win=window.open("","_blank");if(!win){estoqueSetStatus("Permita a abertura de janelas para imprimir etiquetas.","err");return;}win.opener=null;
+ const doc=win.document;doc.title="SGCondo — Etiquetas de estoque";
+ const style=doc.createElement("style");style.textContent="@page{size:A4;margin:10mm}body{font:11px Arial;color:#111;margin:0}.labels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3mm}.label{box-sizing:border-box;border:1px dashed #888;border-radius:2mm;padding:3mm;min-height:35mm;text-align:center;break-inside:avoid;overflow-wrap:anywhere}.label p{margin:2px 0}.label svg{display:block;margin:3px auto}.warning{font-size:9px}@media print{button,.instructions{display:none}}";doc.head.append(style);
+ const add=(parent,tag,value)=>{const n=doc.createElement(tag);n.textContent=value;parent.append(n);return n;};
+ add(doc.body,"h2","Etiquetas de estoque — SGCondo").className="instructions";
+ add(doc.body,"p","Imprima em tamanho real (100%). Códigos não compatíveis com Code 39 serão apresentados apenas como texto; confira a leitura antes de usar.").className="instructions";
+ const btn=add(doc.body,"button","Imprimir / Salvar PDF");btn.onclick=()=>win.print();
+ const grid=doc.createElement("div");grid.className="labels";doc.body.append(grid);
+ for(const item of items){const label=doc.createElement("div");label.className="label";grid.append(label);add(label,"strong","SGCondo");add(label,"p",String(item.item||"Produto"));add(label,"p",String(item.setor||"Geral / Não definido"));const barcode=estoqueBarcode39(item.etiqueta,doc);if(barcode)label.append(barcode);add(label,"p",String(item.etiqueta||"Sem código cadastrado"));if(!barcode)add(label,"p","Código não disponível para leitura Code 39").className="warning";}
+}
 function estoqueExportSector(){
  if(!estoqueApiClient||!estoqueCan("read"))return;
  const sector=(document.getElementById("est-sector-filter")?.value||"").trim().toLocaleLowerCase("pt-BR");
@@ -931,7 +964,7 @@ function estoqueView(){
   <p class="form-hint">Quantidades aceitam até três casas decimais; valor unitário, duas. A edição de saldo com histórico de movimentações é bloqueada pelo serviço. A imagem compactada Gzip/Base64 é aceita pelo schema atual, mas armazenamento externo e gestão de fotos ainda precisam de definição.</p>
  </section>
  <section class="panel" style="margin-top:16px">
-  <div class="api-toolbar"><div><strong style="font-size:13px">Visão geral do inventário</strong><div class="api-status">Indicadores dependem da consulta autenticada</div></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button id="est-checklist" class="action-btn" type="button" disabled>Checklist PDF</button><button id="est-export" class="action-btn" type="button" disabled>Exportar CSV</button></div></div>
+  <div class="api-toolbar"><div><strong style="font-size:13px">Visão geral do inventário</strong><div class="api-status">Indicadores dependem da consulta autenticada</div></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button id="est-checklist" class="action-btn" type="button" disabled>Checklist PDF</button><button id="est-export" class="action-btn" type="button" disabled>Exportar CSV</button><button id="est-labels" class="action-btn" type="button" disabled>Imprimir etiquetas</button></div></div>
   <div class="stats-grid" style="margin:12px 0"><div class="stat-card"><span>Estoque adequado</span><strong id="est-count-ok">—</strong></div><div class="stat-card"><span>Estoque crítico</span><strong id="est-count-low">—</strong></div><div class="stat-card"><span>Estoque excedente</span><strong id="est-count-high">—</strong></div></div>
   <div class="api-form" style="grid-template-columns:repeat(3,minmax(0,1fr));align-items:end">
    <div class="field"><label for="est-search">Pesquisar item / código / marca</label><input id="est-search" name="busca" disabled></div>
@@ -947,12 +980,13 @@ function estoqueView(){
    <li>O backend aceita marca, linha, fabricante, data de cadastro, setor, unidade, valor unitário, status, cor e referência de foto.</li>
    <li>Produtos com movimentações não podem ter o saldo alterado pelo cadastro; utilizar Acerto de Estoque.</li>
    <li>Produtos com movimentações não podem ser excluídos pelo serviço atual.</li>
-   <li>Scanner por câmera, impressão de etiquetas e gestão de arquivos/fotos ainda não estão integrados à tela Shadow.</li><li>A foto existente é preservada na edição, mas upload e armazenamento de novas imagens ainda não estão implementados.</li>
+   <li>Scanner por câmera e gestão de arquivos/fotos ainda não estão integrados à tela Shadow.</li><li>A foto existente é preservada na edição, mas upload e armazenamento de novas imagens ainda não estão implementados.</li>
    <li>Consulta, cadastro e edição usam estoque:read/create/update; exclusão física não é oferecida na interface.</li>
   </ul>
  </section>`;
  document.getElementById("est-checklist").addEventListener("click",estoqueChecklist);
  document.getElementById("est-export").addEventListener("click",estoqueExportSector);
+ document.getElementById("est-labels").addEventListener("click",()=>estoquePrintLabels());
  document.getElementById("est-form").addEventListener("submit",estoqueSave);
  document.getElementById("est-cancel").addEventListener("click",estoqueResetForm);
  for(const id of ["est-search","est-filter","est-sector-filter"]){document.getElementById(id).addEventListener("input",estoqueRenderRows);}
