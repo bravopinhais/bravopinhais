@@ -37,3 +37,4 @@ class MoradorResumo(BaseModel):
     bloco: str
     apartamento: str
     nome: str
+    condicao: str = ""
