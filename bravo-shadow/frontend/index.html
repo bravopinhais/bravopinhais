@@ -1923,6 +1923,33 @@ function renderDashboardCharts(data){
   }
  }
 }
+function renderDashboardMonthly(data){
+ const target=document.getElementById("dash-monthly");if(!target)return;
+ target.replaceChildren();
+ const add=(parent,tag,value)=>{const el=document.createElement(tag);el.textContent=value;parent.append(el);return el;};
+ const numeric=value=>(typeof value==="number"||typeof value==="string"&&value.trim()!=="")?Number(value):NaN;
+ for(const [key,title] of [["competencia","Receitas e despesas por competência"],["liquidacao","Recebimentos e pagamentos liquidados"]]){
+  const section=document.createElement("section");target.append(section);add(section,"h3",title);
+  const series=data?.financeiro_mensal?.[key],months=series?.meses;
+  if(!Array.isArray(months)||months.length>24||months.some(m=>!m||typeof m.mes!=="string"||!/^\d{4}-(0[1-9]|1[0-2])$/.test(m.mes)||!Number.isFinite(numeric(m.receber))||!Number.isFinite(numeric(m.pagar)))){add(section,"p","Dados indisponíveis.");continue;}
+  if(Number.isSafeInteger(series.sem_data)&&series.sem_data>0)add(section,"p",series.sem_data+" título(s) sem data, não incluído(s).");
+  if(Number.isSafeInteger(series.meses_omitidos)&&series.meses_omitidos>0)add(section,"p","Exibindo os 24 meses mais recentes com registros.");
+  if(!months.length){add(section,"p","Sem lançamentos com data neste indicador.");continue;}
+  const max=months.reduce((m,row)=>Math.max(m,Math.abs(numeric(row.receber)),Math.abs(numeric(row.pagar))),0);
+  for(const month of months){
+   const group=document.createElement("div");group.style.margin="12px 0";section.append(group);add(group,"strong",month.mes.slice(5)+"/"+month.mes.slice(0,4));
+   for(const type of ["receber","pagar"]){
+    const value=numeric(month[type]),row=document.createElement("div");row.className="dash-bar-row";
+    const line=document.createElement("div");line.className="dash-bar-label";row.append(line);
+    add(line,"span",key==="liquidacao"?(type==="receber"?"Recebido":"Pago"):(type==="receber"?"Receitas nominais":"Despesas nominais"));
+    add(line,"strong",formatDashboardCurrency(value));
+    const track=document.createElement("div");track.className="dash-bar-track";track.setAttribute("aria-hidden","true");
+    const fill=document.createElement("div");fill.className="dash-bar-fill";fill.style.width=(max?Math.abs(value)/max*100:0)+"%";fill.style.background=type==="receber"?"#15803d":"#b45309";if(value<0)fill.style.opacity=".55";
+    track.append(fill);row.append(track);group.append(row);
+   }
+  }
+ }
+}
 async function loadDashboardSummary(api){
  const status=document.getElementById("dashboard-status");
  if(!status||!api||typeof api.get!=="function")return;
@@ -1930,6 +1957,7 @@ async function loadDashboardSummary(api){
  dashboardRequestController?.abort();
  dashboardRequestController=new AbortController();
  renderDashboardCharts(null);
+ renderDashboardMonthly(null);
  document.querySelectorAll("[data-summary-field]").forEach(el=>{el.textContent="—";});
  status.textContent="Consultando resumo autorizado do Dashboard…";
  status.className="api-status";
@@ -1956,6 +1984,7 @@ async function loadDashboardSummary(api){
    if(target)target.textContent=value;
   });
   renderDashboardCharts(data);
+  renderDashboardMonthly(data);
   status.textContent="Indicadores atualizados";
   status.className="api-status ok";
  }catch(error){
@@ -1996,6 +2025,7 @@ function dashboardView(){
    <article class="dash-chart"><h3>Situação do estoque</h3><div id="dash-stock-bars">Dados indisponíveis.</div><p>Cada produto pertence a uma única classificação. Limites ausentes são sinalizados.</p></article>
    <article class="dash-chart"><h3>Cadastros operacionais</h3><div id="dash-operational-bars">Dados indisponíveis.</div><p>Quantidade de registros por módulo.</p></article>
   </div></details>
+  <details style="margin:14px 0"><summary>Visualizar gráficos financeiros mensais</summary><p class="form-hint">Até 24 meses com registros. Competência exclui cancelados; liquidação considera somente títulos liquidados. Barras mostram magnitude; sinais constam nos valores. Não representa saldo bancário.</p><div id="dash-monthly" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:20px" aria-live="polite"></div></details>
  <div class="section-head"><h2>Acesso rápido</h2><span>Navegação para as áreas operacionais</span></div>
  <div class="module-grid">
   <button class="module-card" data-module="financeiro"><span class="card-icon">◫</span><strong>Financeiro</strong><small>Contas a pagar e receber</small></button>
