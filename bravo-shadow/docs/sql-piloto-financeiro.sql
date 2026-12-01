@@ -72,6 +72,9 @@ create table if not exists bravo_shadow.moradores (
     cpf text not null default '',
     pet_nome text not null default '',
     vaga_garagem text not null default '',
+    condicao text not null default '',
+    proprietario_nome text not null default '',
+    proprietario_tel text not null default '',
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now(),
     version bigint not null default 1 check (version >= 1)
