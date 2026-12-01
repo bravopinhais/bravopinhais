@@ -1495,8 +1495,19 @@ function financeiroOpenEditor(item=null){
  document.getElementById("fin-type").value=item?.tipo||"Receber";
  document.getElementById("fin-history").value=item?.historico||"";
  document.getElementById("fin-value").value=item?.valor??"";
+ document.getElementById("fin-competence").value=item?.competencia?.slice(0,7)||"";
+ document.getElementById("fin-due").value=item?.vencimento||"";
+ document.getElementById("fin-settled").value=item?.liquidacao||"";
+ document.getElementById("fin-state").value=item?.situacao||"";
+ financeiroUpdateSettlementRequirement();
  document.getElementById("fin-editor-title").textContent=item?"Editar título":"Novo título";
  form.hidden=false;financeiroApplyPermissions();form.scrollIntoView({block:"start"});
+}
+function financeiroUpdateSettlementRequirement(){
+ const state=document.getElementById("fin-state"),settled=document.getElementById("fin-settled");
+ if(!state||!settled)return;
+ settled.required=state.value==="Liquidado";
+ settled.setCustomValidity(settled.value&&state.value!=="Liquidado"?"A data de liquidação exige situação Liquidado.":"");
 }
 function financeiroCloseEditor(){
  financeiroEditingId=null;financeiroEditingVersion=null;
@@ -1509,6 +1520,13 @@ async function financeiroSubmit(event){
  const raw=document.getElementById("fin-value").value.trim();
  const data={tipo:document.getElementById("fin-type").value,planoContaId:document.getElementById("fin-account").value,historico:document.getElementById("fin-history").value.trim(),valor:raw};
  if(!data.historico||!raw||!Number.isFinite(Number(raw))||!["Receber","Pagar"].includes(data.tipo))return;
+ const competence=document.getElementById("fin-competence").value;
+ data.competencia=competence?competence+"-01":null;
+ data.vencimento=document.getElementById("fin-due").value||null;
+ data.liquidacao=document.getElementById("fin-settled").value||null;
+ data.situacao=document.getElementById("fin-state").value||null;
+ financeiroUpdateSettlementRequirement();
+ if(!document.getElementById("fin-editor").reportValidity())return;
  financeiroSaving=true;financeiroApplyPermissions();renderFinanceiroRows();
  try{
   if(id)await api.put("/api/v1/financeiro/"+encodeURIComponent(id),data,{headers:{"If-Match":'"'+version+'"'}});
@@ -1706,6 +1724,11 @@ function financeiroView(){
    <div class="field"><label for="fin-account">Plano de contas</label><select id="fin-account"></select></div>
    <div class="field"><label for="fin-history">Histórico</label><input id="fin-history" required></div>
    <div class="field"><label for="fin-value">Valor (R$)</label><input id="fin-value" type="number" step="0.01" required></div>
+   <div class="field"><label for="fin-competence">Competência</label><input id="fin-competence" type="month"></div>
+   <div class="field"><label for="fin-due">Vencimento</label><input id="fin-due" type="date"></div>
+   <div class="field"><label for="fin-state">Situação</label><select id="fin-state"><option value="">Não informada</option><option value="Pendente">Pendente</option><option value="Liquidado">Liquidado</option><option value="Cancelado">Cancelado</option></select></div>
+   <div class="field"><label for="fin-settled">Data de liquidação</label><input id="fin-settled" type="date"></div>
+   <p class="form-hint" style="grid-column:1/-1">Informe a data de liquidação somente para títulos liquidados. Datas antigas não informadas permanecem em branco.</p>
    <div style="grid-column:1/-1;display:flex;gap:8px;justify-content:flex-end"><button type="button" id="fin-cancel" class="action-btn">Cancelar</button><button type="submit" class="action-btn primary">Salvar título</button></div>
   </form>
   <div class="metrics" style="margin:14px 0;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr))">
@@ -1726,6 +1749,8 @@ function financeiroView(){
  financeiroEditingId=null;financeiroEditingVersion=null;financeiroLoaded=false;
  document.getElementById("fin-new")?.addEventListener("click",()=>financeiroOpenEditor());
  document.getElementById("fin-editor")?.addEventListener("submit",financeiroSubmit);
+ document.getElementById("fin-state")?.addEventListener("change",financeiroUpdateSettlementRequirement);
+ document.getElementById("fin-settled")?.addEventListener("input",financeiroUpdateSettlementRequirement);
  document.getElementById("fin-cancel")?.addEventListener("click",financeiroCloseEditor);
  financeiroApplyPermissions();bindFinanceiroFilters();
  if(financeiroApiClient)void loadFinanceiroTitles(financeiroApiClient);
