@@ -60,6 +60,20 @@ def list_residents(
     return [MoradorResumo(id=item.id, bloco=item.bloco, apartamento=item.apartamento, nome=item.nome, condicao=item.condicao) for item in get_service(request).list(bloco=bloco, busca=busca, condicao=condicao)]
 
 
+@router.get("/exclusao/status")
+def resident_delete_status(
+    request: Request,
+    actor: AuthenticatedPrincipal = Depends(require_capability_dependency("moradores:read")),
+):
+    service = get_service(request)
+    return {"habilitada": (
+        os.environ.get("BRAVO_ENABLE_RESIDENT_DELETE", "").strip() == "1"
+        and service.audit_sink is not None
+        and callable(getattr(service.audit_sink, "append_in_transaction", None))
+        and callable(getattr(service.repository, "delete_audited", None))
+    )}
+
+
 @router.get("/{item_id}", response_model=Morador)
 def get_resident(
     request: Request,
@@ -95,7 +109,14 @@ def delete_resident(
     item_id: str,
     actor: AuthenticatedPrincipal = Depends(require_capability_dependency("moradores:delete")),
 ) -> None:
-    get_service(request).delete(item_id, actor=actor, request_id=getattr(request.state, 'request_id', None))
+    service = get_service(request)
+    if getattr(request.app.state, "storage_backend", None) == "postgres" and (
+        os.environ.get("BRAVO_ENABLE_RESIDENT_DELETE", "").strip() != "1"
+        or service.audit_sink is None
+        or not callable(getattr(service.audit_sink, "append_in_transaction", None))
+    ):
+        raise HTTPException(status_code=503, detail="Exclusão física não habilitada.")
+    service.delete(item_id, actor=actor, request_id=getattr(request.state, 'request_id', None))
 
 
 @router.post("/importar/previa")
