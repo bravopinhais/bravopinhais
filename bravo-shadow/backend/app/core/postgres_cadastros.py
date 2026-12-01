@@ -58,7 +58,7 @@ class _PostgresCadastroRepository:
 class PostgresMoradoresRepository(_PostgresCadastroRepository):
     _table = "bravo_shadow.moradores"
     _columns = (
-        "id, bloco, apartamento, nome, email, telefone, cpf, pet_nome, vaga_garagem"
+        "id, bloco, apartamento, nome, email, telefone, cpf, pet_nome, vaga_garagem, condicao, proprietario_nome, proprietario_tel"
     )
 
     @staticmethod
@@ -68,7 +68,8 @@ class PostgresMoradoresRepository(_PostgresCadastroRepository):
         return Morador(
             id=row[0], bloco=row[1], apartamento=row[2], nome=row[3],
             email=row[4], telefone=row[5], cpf=row[6], petNome=row[7],
-            vagaGaragem=row[8],
+            vagaGaragem=row[8], condicao=row[9] or "",
+            proprietarioNome=row[10] or "", proprietarioTel=row[11] or "",
         )
 
     @staticmethod
@@ -76,6 +77,7 @@ class PostgresMoradoresRepository(_PostgresCadastroRepository):
         return (
             item.bloco, item.apartamento, item.nome, item.email, item.telefone,
             item.cpf, item.petNome, item.vagaGaragem,
+            item.condicao, item.proprietarioNome, item.proprietarioTel,
         )
 
     def list(self) -> list[Morador]:
@@ -97,15 +99,15 @@ class PostgresMoradoresRepository(_PostgresCadastroRepository):
     def add(self, item_id: str, item: Morador) -> None:
         self._query(
             f"INSERT INTO {self._table} "
-            "(id, bloco, apartamento, nome, email, telefone, cpf, pet_nome, vaga_garagem) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            "(id, bloco, apartamento, nome, email, telefone, cpf, pet_nome, vaga_garagem, condicao, proprietario_nome, proprietario_tel) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
             (item_id, *self._values(item)),
         )
 
     def replace(self, item_id: str, item: Morador) -> None:
         changed = self._query(
             f"UPDATE {self._table} SET bloco = %s, apartamento = %s, nome = %s, "
-            "email = %s, telefone = %s, cpf = %s, pet_nome = %s, vaga_garagem = %s, "
+            "email = %s, telefone = %s, cpf = %s, pet_nome = %s, vaga_garagem = %s, condicao = %s, proprietario_nome = %s, proprietario_tel = %s, "
             "updated_at = now(), version = version + 1 WHERE id = %s",
             (*self._values(item), item_id),
         )
@@ -119,13 +121,13 @@ class PostgresMoradoresRepository(_PostgresCadastroRepository):
 
     def add_audited(self, item: Morador, event: Any, audit_sink: Any) -> None:
         self._execute_audited(
-            f"INSERT INTO {self._table} (id, bloco, apartamento, nome, email, telefone, cpf, pet_nome, vaga_garagem) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            f"INSERT INTO {self._table} (id, bloco, apartamento, nome, email, telefone, cpf, pet_nome, vaga_garagem, condicao, proprietario_nome, proprietario_tel) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
             (item.id, *self._values(item)), event, audit_sink,
         )
 
     def replace_audited(self, item_id: str, item: Morador, event: Any, audit_sink: Any) -> None:
         self._execute_audited(
-            f"UPDATE {self._table} SET bloco = %s, apartamento = %s, nome = %s, email = %s, telefone = %s, cpf = %s, pet_nome = %s, vaga_garagem = %s, updated_at = now(), version = version + 1 WHERE id = %s",
+            f"UPDATE {self._table} SET bloco = %s, apartamento = %s, nome = %s, email = %s, telefone = %s, cpf = %s, pet_nome = %s, vaga_garagem = %s, condicao = %s, proprietario_nome = %s, proprietario_tel = %s, updated_at = now(), version = version + 1 WHERE id = %s",
             (*self._values(item), item_id), event, audit_sink, missing_detail="Morador não encontrado.",
         )
 
