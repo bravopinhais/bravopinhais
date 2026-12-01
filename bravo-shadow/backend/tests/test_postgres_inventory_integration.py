@@ -767,3 +767,41 @@ def test_hosted_cadastro_permissions_and_audit_rollback(postgres_inventory_datab
             "SELECT has_table_privilege('bravo_shadow_auth_preview', %s, 'DELETE')",
             (f"bravo_shadow.{domain}",),
         ).fetchone()[0]
+
+
+def test_document_metadata_update_preserves_content_and_rolls_back_on_audit_failure(postgres_inventory_database):
+    from app.core.postgres_catalogs import PostgresDocumentosRepository
+    from app.modules.documentos.schemas import Documento
+
+    url = postgres_inventory_database
+    factory = lambda: psycopg.connect(url)
+    repository = PostgresDocumentosRepository(factory)
+    sink = PostgresAuditSink(factory)
+    item_id = f"doc_shadow_{uuid4().hex}"
+    item = Documento(id=item_id, pasta="Geral", titulo="Original", nomeArquivo="ata.pdf",
+                     arquivoCompactadoGzip="H4sIAAAAAAAC/1MNcHHTNdQz4TJUMFDIT8risrFR0A+pLEhV0HdOLEnMyU9XsLPjSs1LAcmpqrr6u3EBAARwAM8zAAAA")
+
+    def event(action):
+        return AuditEvent(actor_subject="synthetic-subject", action=action,
+                          entity_type="documento", entity_id=item_id, outcome="success",
+                          request_id="synthetic-request")
+
+    repository.add_audited(item_id, item, event("documentos:create"), sink)
+    repository.update_metadata_audited(item_id, "Atas", None, "Revisado",
+                                       event("documentos:update"), sink)
+    expected = item.model_copy(update={"pasta": "Atas", "titulo": "Revisado"})
+    assert repository.get(item_id) == expected
+
+    class FailingSink:
+        def append_in_transaction(self, connection, event):
+            sink.append_in_transaction(connection, event)
+            raise RuntimeError("forced document audit failure")
+
+    with pytest.raises(RuntimeError, match="forced document audit failure"):
+        repository.update_metadata_audited(item_id, "Outra", None, "Não confirmado",
+                                           event("documentos:update"), FailingSink())
+    assert repository.get(item_id) == expected
+    with psycopg.connect(url) as connection:
+        assert connection.execute(
+            "SELECT count(*) FROM bravo_shadow.audit_events WHERE entity_id = %s", (item_id,)
+        ).fetchone()[0] == 2
