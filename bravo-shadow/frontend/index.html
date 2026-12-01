@@ -1244,8 +1244,44 @@ function moradoresRenderIndicators(){
  }
  for(const [key,value] of Object.entries(counts)){const node=document.getElementById("mor-count-"+key);if(node)node.textContent=moradoresLoaded?String(value):"—";}
 }
+function moradoresCanExport(){
+ return moduloAtual==="moradores"&&!!moradoresApiClient&&moradoresLoaded&&!moradoresSaving&&moradoresCan("read")&&moradoresItems.length>0;
+}
+function moradoresExportRows(){
+ return moradoresItems.map(item=>[item.bloco,item.apartamento,item.nome,item.condicao||"Não informada"]);
+}
+function moradoresExportCSV(){
+ if(!moradoresCanExport())return;
+ const escape=value=>{
+  let text=String(value??"");
+  if(/^[\s\u0000-\u001f\u007f\uFEFF]*[=+\-@]/u.test(text)||/^[\t\r\n]/u.test(text))text="'"+text;
+  return '"'+text.replace(/"/g,'""')+'"';
+ };
+ const rows=[["Bloco","Apartamento","Morador","Condição"],...moradoresExportRows()];
+ const url=URL.createObjectURL(new Blob(["\uFEFF"+rows.map(row=>row.map(escape).join(";")).join("\r\n")],{type:"text/csv;charset=utf-8;"}));
+ const link=document.createElement("a");link.href=url;link.download="sgcondo-moradores.csv";link.hidden=true;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+function moradoresPrintReport(){
+ if(!moradoresCanExport())return;
+ const popup=window.open("","_blank");
+ if(!popup){moradoresSetStatus("Permita a abertura de janelas para imprimir o relatório.","err");return;}
+ popup.opener=null;
+ const doc=popup.document;doc.title="SGCondo — Relatório de moradores";
+ const style=doc.createElement("style");style.textContent="@page{size:A4;margin:12mm}body{font:12px Arial,sans-serif;color:#111;background:#fff;margin:16px}h1{font-size:22px}p{margin:6px 0}table{width:100%;border-collapse:collapse;margin:16px 0;table-layout:fixed}thead{display:table-header-group}th,td{border:1px solid #bbb;padding:6px;text-align:left;overflow-wrap:anywhere}th{background:#eee}tr{break-inside:avoid}button{padding:10px;margin:12px 0}@media print{button{display:none}body{margin:0}}";doc.head.append(style);
+ const add=(parent,tag,value)=>{const el=doc.createElement(tag);el.textContent=value;parent.append(el);return el;};
+ add(doc.body,"h1","SGCondo | Relatório de moradores");
+ add(doc.body,"p","Emitido em "+new Date().toLocaleString("pt-BR")+" · "+moradoresItems.length+" cadastro(s) da última consulta");
+ add(doc.body,"p","Uso interno autorizado. Documentos, contatos e dados do proprietário não integram este relatório.");
+ const print=add(doc.body,"button","Imprimir / Salvar como PDF");print.type="button";print.addEventListener("click",()=>popup.print());
+ const table=doc.createElement("table"),head=doc.createElement("thead"),body=doc.createElement("tbody"),header=doc.createElement("tr");
+ for(const title of ["Bloco","Apartamento","Morador","Condição"])add(header,"th",title).scope="col";
+ head.append(header);table.append(head,body);doc.body.append(table);
+ for(const values of moradoresExportRows()){const row=doc.createElement("tr");for(const value of values)add(row,"td",value);body.append(row);}
+ add(doc.body,"p","SGCondo — Todos os direitos reservados.");popup.focus();
+}
 function moradoresRenderRows(){
  moradoresRenderIndicators();
+ for(const id of ["mor-export","mor-print"]){const el=document.getElementById(id);if(el)el.disabled=!moradoresCanExport();}
  const tbody=document.getElementById("mor-rows");if(!tbody)return;tbody.replaceChildren();
  if(!moradoresItems.length){const row=document.createElement("tr"),cell=document.createElement("td");cell.colSpan=5;cell.className="empty-state";cell.textContent=moradoresLoaded?"Nenhum morador encontrado para os filtros informados.":"Dados indisponíveis ou em carregamento.";row.append(cell);tbody.append(row);return;}
  for(const item of moradoresItems){
@@ -1376,6 +1412,7 @@ function moradoresView(){
    <div class="field"><label for="mor-filter-condition">Condição de ocupação</label><select id="mor-filter-condition" disabled><option value="">Todas</option><option value="Proprietário">Proprietário</option><option value="Inquilino">Inquilino</option><option value="__unknown__">Não informada</option></select></div>
    <div style="grid-column:1/-1;display:flex;justify-content:flex-end;gap:8px"><button type="button" id="mor-filter-clear" class="action-btn">Limpar filtros</button><button type="button" id="mor-filter-submit" class="action-btn primary" disabled>Pesquisar</button></div>
   </form>
+  <div class="api-toolbar"><button type="button" id="mor-export" class="action-btn" disabled>Exportar CSV</button><button type="button" id="mor-print" class="action-btn" disabled>Imprimir / PDF</button></div>
   <div class="data-table-wrap"><table class="data-table"><caption>Moradores por unidade — sem CPF/RG e contatos</caption><thead><tr><th scope="col">Bloco</th><th scope="col">Apartamento</th><th scope="col">Morador</th><th scope="col">Condição</th><th scope="col">Ações</th></tr></thead><tbody id="mor-rows"><tr><td colspan="5" class="empty-state">Aguardando consulta autenticada. Nenhum dado fictício será exibido.</td></tr></tbody></table></div>
   <p class="form-hint">A API retorna somente identificador, bloco, apartamento, nome e condição nesta listagem. Os demais dados são obtidos por consulta individual autenticada.</p>
  </section>
@@ -1396,6 +1433,8 @@ function moradoresView(){
  document.getElementById("mor-form").addEventListener("submit",moradoresSave);
  document.getElementById("mor-condition").addEventListener("change",moradoresOwnerFields);
  document.getElementById("mor-cancel").addEventListener("click",()=>{moradoresResetForm();moradoresSetStatus("Edição cancelada.");});
+ document.getElementById("mor-export").addEventListener("click",moradoresExportCSV);
+ document.getElementById("mor-print").addEventListener("click",moradoresPrintReport);
  document.getElementById("mor-filter-form").addEventListener("submit",event=>{event.preventDefault();if(moradoresApiClient&&moradoresCan("read"))void moradoresLoad(moradoresApiClient);});
  document.getElementById("mor-filter-condition").addEventListener("change",()=>{if(moradoresApiClient&&moradoresCan("read"))void moradoresLoad(moradoresApiClient);});
  document.getElementById("mor-filter-submit").addEventListener("click",()=>{if(moradoresApiClient)void moradoresLoad(moradoresApiClient);});
