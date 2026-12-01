@@ -1536,22 +1536,44 @@ function formatFinanceiroCurrency(value){
   ? new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(number)
   : "—";
 }
-function renderFinanceiroRows(){
- const tbody=document.getElementById("fin-rows");
- if(!tbody)return;
+function financeiroFilteredTitles(){
  const search=(document.getElementById("fin-search")?.value||"").trim().toLocaleLowerCase("pt-BR");
  const type=document.getElementById("fin-filter-type")?.value||"";
- const filtered=financeiroTitles.filter(item=>{
+ const accountFilter=document.getElementById("fin-filter-account")?.value||"";
+ return financeiroTitles.filter(item=>{
   const account=financeiroPlanAccounts.get(item.planoContaId);
   const accountLabel=account?account.codigo+" · "+account.nome:(item.planoContaId||"");
   const haystack=[item.historico,item.planoContaId,accountLabel,item.tipo].filter(Boolean).join(" ").toLocaleLowerCase("pt-BR");
-  return (!search||haystack.includes(search))&&(!type||item.tipo===type);
+  return (!search||haystack.includes(search))&&(!type||item.tipo===type)&&(!accountFilter||(accountFilter==="__unlinked__"?!item.planoContaId:item.planoContaId===accountFilter));
  });
+}
+function financeiroRenderTotals(items){
+ const totals={receber:0,pagar:0};
+ let valid=financeiroLoaded;
+ for(const item of items){
+  const value=Number(item.valor);
+  if(item.valor===null||item.valor===""||!Number.isFinite(value)||!["Receber","Pagar"].includes(item.tipo)){valid=false;break;}
+  const key=item.tipo==="Receber"?"receber":"pagar";
+  totals[key]+=Math.round(value*100);
+  if(!Number.isSafeInteger(totals[key])){valid=false;break;}
+ }
+ const difference=totals.receber-totals.pagar;
+ if(!Number.isSafeInteger(difference))valid=false;
+ for(const [id,value] of [["fin-total-receber",totals.receber],["fin-total-pagar",totals.pagar],["fin-total-diff",difference]]){
+  const target=document.getElementById(id);if(target)target.textContent=valid?formatFinanceiroCurrency(value/100):"—";
+ }
+ const count=document.getElementById("fin-total-count");if(count)count.textContent=financeiroLoaded?String(items.length):"—";
+}
+function renderFinanceiroRows(){
+ const tbody=document.getElementById("fin-rows");
+ if(!tbody)return;
+ const filtered=financeiroLoaded?financeiroFilteredTitles():[];
+ financeiroRenderTotals(filtered);
  tbody.replaceChildren();
  if(!filtered.length){
   const row=document.createElement("tr"),cell=document.createElement("td");
   cell.colSpan=5;cell.className="empty-state";
-  cell.textContent=financeiroTitles.length?"Nenhum título corresponde aos filtros.":"Nenhum título financeiro cadastrado.";
+  cell.textContent=!financeiroLoaded?"Dados financeiros indisponíveis ou em carregamento.":financeiroTitles.length?"Nenhum título corresponde aos filtros.":"Nenhum título financeiro cadastrado.";
   row.append(cell);tbody.append(row);return;
  }
  for(const item of filtered){
@@ -1579,7 +1601,7 @@ async function loadFinanceiroTitles(api){
  const sequence=++financeiroRequestSequence;
  financeiroRequestController?.abort();
  financeiroRequestController=new AbortController();
- financeiroLoaded=false;financeiroApplyPermissions();
+ financeiroLoaded=false;financeiroApplyPermissions();renderFinanceiroRows();
  status.textContent="Carregando títulos…";
  status.className="api-status";
  try{
@@ -1590,8 +1612,8 @@ async function loadFinanceiroTitles(api){
   if(sequence!==financeiroRequestSequence||moduloAtual!=="financeiro")return;
   if(titlesResult.status==="rejected")throw titlesResult.reason;
   const data=titlesResult.value;
-  if(!Array.isArray(data))throw new Error("A API retornou uma lista financeira inválida.");
-  financeiroTitles=data.filter(item=>item&&typeof item==="object");
+  if(!Array.isArray(data)||data.some(item=>!item||typeof item.id!=="string"||typeof item.historico!=="string"||typeof item.planoContaId!=="string"||!["Receber","Pagar"].includes(item.tipo)||typeof item.valor!=="number"||!Number.isFinite(item.valor)||!Number.isSafeInteger(item.version)||item.version<1))throw new Error("A API retornou uma lista financeira inválida.");
+  financeiroTitles=data;
   financeiroPlanAccounts=new Map();financeiroPlanAccountsStatus="unavailable";
   if(accountsResult.status==="fulfilled"){
    const accounts=accountsResult.value;
@@ -1600,6 +1622,15 @@ async function loadFinanceiroTitles(api){
   }
   const search=document.getElementById("fin-search");
   const type=document.getElementById("fin-filter-type");
+  const accountFilter=document.getElementById("fin-filter-account");
+  if(accountFilter){
+   const previous=accountFilter.value;
+   accountFilter.replaceChildren(new Option("Todas",""),new Option("Sem vínculo","__unlinked__"));
+   const ids=new Set(financeiroTitles.map(item=>item.planoContaId).filter(Boolean));
+   for(const id of ids){const acc=financeiroPlanAccounts.get(id);accountFilter.add(new Option(acc?acc.codigo+" · "+acc.nome:id,id));}
+   accountFilter.value=Array.from(accountFilter.options).some(option=>option.value===previous)?previous:"";
+   accountFilter.disabled=false;
+  }
   const filterForm=document.getElementById("fin-filters");
   if(search)search.disabled=false;
   if(type)type.disabled=false;
@@ -1618,6 +1649,7 @@ async function loadFinanceiroTitles(api){
   if(search)search.disabled=true;
   if(type)type.disabled=true;
   if(filterButton)filterButton.disabled=true;
+  const accountFilter=document.getElementById("fin-filter-account");if(accountFilter)accountFilter.disabled=true;
   const message=error?.status===403
    ?"A conta autenticada não possui a capacidade financeiro:read."
    :error?.status===401
@@ -1634,13 +1666,16 @@ function bindFinanceiroFilters(){
  form.addEventListener("submit",event=>{event.preventDefault();renderFinanceiroRows();});
  document.getElementById("fin-search")?.addEventListener("input",renderFinanceiroRows);
  document.getElementById("fin-filter-type")?.addEventListener("change",renderFinanceiroRows);
+ document.getElementById("fin-filter-account")?.addEventListener("change",renderFinanceiroRows);
+ document.getElementById("fin-clear-filters")?.addEventListener("click",()=>{form.reset();renderFinanceiroRows();});
+ document.getElementById("fin-refresh")?.addEventListener("click",()=>{if(!financeiroSaving&&financeiroApiClient)void loadFinanceiroTitles(financeiroApiClient);});
 }
 
 function financeiroView(){
  const view=document.getElementById("view");
  view.innerHTML=`<section class="panel">
   <div class="api-toolbar"><div><h2 style="font-size:16px;margin:0">Títulos cadastrados</h2><div class="api-status" id="fin-status" role="status" aria-live="polite">Carregando títulos…</div></div></div>
-  <div class="api-toolbar"><button class="action-btn primary" type="button" id="fin-new" disabled>Novo título</button></div>
+  <div class="api-toolbar"><button class="action-btn primary" type="button" id="fin-new" disabled>Novo título</button><button class="action-btn" type="button" id="fin-refresh">Atualizar</button></div>
   <form class="api-form" id="fin-editor" hidden>
    <h3 id="fin-editor-title" style="grid-column:1/-1">Novo título</h3>
    <div class="field"><label for="fin-type">Tipo</label><select id="fin-type" required><option value="Receber">Receber</option><option value="Pagar">Pagar</option></select></div>
@@ -1649,10 +1684,18 @@ function financeiroView(){
    <div class="field"><label for="fin-value">Valor (R$)</label><input id="fin-value" type="number" step="0.01" required></div>
    <div style="grid-column:1/-1;display:flex;gap:8px;justify-content:flex-end"><button type="button" id="fin-cancel" class="action-btn">Cancelar</button><button type="submit" class="action-btn primary">Salvar título</button></div>
   </form>
+  <div class="metrics" style="margin:14px 0;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr))">
+   <article class="metric"><div class="metric-label">A receber · filtrado</div><div class="metric-value" id="fin-total-receber">—</div></article>
+   <article class="metric"><div class="metric-label">A pagar · filtrado</div><div class="metric-value" id="fin-total-pagar">—</div></article>
+   <article class="metric"><div class="metric-label">Diferença nominal</div><div class="metric-value" id="fin-total-diff">—</div></article>
+   <article class="metric"><div class="metric-label">Títulos exibidos</div><div class="metric-value" id="fin-total-count">—</div></article>
+  </div>
+  <p class="form-hint">Totais dos lançamentos filtrados; não representam saldo bancário, pagamentos efetivos ou inadimplência.</p>
   <form class="api-form" id="fin-filters">
    <div class="field"><label for="fin-search">Pesquisar histórico ou conta</label><input id="fin-search" name="busca" placeholder="Pesquisar" disabled></div>
    <div class="field"><label for="fin-filter-type">Tipo de título</label><select id="fin-filter-type" name="tipo" disabled><option value="">Todos</option><option value="Receber">Receber</option><option value="Pagar">Pagar</option></select></div>
-   <button class="action-btn" type="submit" disabled>Filtrar</button>
+   <div class="field"><label for="fin-filter-account">Conta gerencial</label><select id="fin-filter-account" disabled><option value="">Todas</option></select></div>
+   <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="action-btn" type="submit" disabled>Filtrar</button><button class="action-btn" type="button" id="fin-clear-filters">Limpar filtros</button></div>
   </form>
   <div class="data-table-wrap"><table class="data-table" aria-label="Títulos financeiros cadastrados"><thead><tr><th scope="col">Tipo</th><th scope="col">Conta do Plano</th><th scope="col">Histórico</th><th scope="col">Valor</th><th scope="col">Ações</th></tr></thead><tbody id="fin-rows"><tr><td colspan="5" class="empty-state">Carregando títulos…</td></tr></tbody></table></div>
  </section>`;
