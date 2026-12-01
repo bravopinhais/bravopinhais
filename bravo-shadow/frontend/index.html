@@ -1222,12 +1222,14 @@ window.addEventListener("bravo:session-ended",()=>{
  empregadosApiClient=null;empregadosItems=[];empregadosRequestSequence++;empregadosRequestController?.abort();empregadosRequestController=null;empregadoEditingId=null;
  if(moduloAtual==="empregados")empregadosView();
 });
-let moradoresApiClient=null,moradoresItems=[],moradoresRequestSequence=0,moradoresRequestController=null,moradoresDetailSequence=0,moradorEditingId=null;
+let moradoresApiClient=null,moradoresItems=[],moradoresRequestSequence=0,moradoresRequestController=null,moradoresDetailSequence=0,moradorEditingId=null,moradoresSaving=false;
 function moradoresCan(action){return hasBravoCapability("moradores:"+action);}
 function moradoresSetStatus(message,kind=""){const node=document.getElementById("mor-status");if(node){node.textContent=message;node.className="api-status"+(kind?" "+kind:"");}}
 function moradoresApplyPermissions(){
  const form=document.getElementById("mor-form");if(!form)return;
- const allowed=moradorEditingId?moradoresCan("update"):moradoresCan("create");
+ const allowed=!moradoresSaving&&(moradorEditingId?moradoresCan("update"):moradoresCan("create"));
+ const newButton=document.getElementById("mor-new");if(newButton)newButton.disabled=moradoresSaving||!moradoresApiClient||!moradoresCan("create");
+ const cancel=document.getElementById("mor-cancel");if(cancel)cancel.disabled=moradoresSaving;
  form.querySelectorAll("input,select").forEach(input=>input.disabled=!allowed);
  const save=form.querySelector('button[type="submit"]');if(save){save.disabled=!allowed;save.textContent=moradorEditingId?"Salvar alterações":"Salvar morador";}
  const block=document.getElementById("mor-filter-block"),search=document.getElementById("mor-filter-search"),filter=document.getElementById("mor-filter-submit");
@@ -1269,7 +1271,7 @@ function moradoresOwnerFields(){
  fields.style.display=fields.hidden?"none":"grid";
 }
 async function moradoresStartEdit(id){
- if(!moradoresCan("update")||!moradoresApiClient)return;
+ if(moradoresSaving||!moradoresCan("update")||!moradoresApiClient)return;
  const detailSequence=++moradoresDetailSequence;
  moradoresSetStatus("Carregando detalhes do cadastro…");
  try{
@@ -1282,41 +1284,49 @@ async function moradoresStartEdit(id){
   if(item.condicao&&!Array.from(condition.options).some(option=>option.value===item.condicao)){const option=new Option(item.condicao,item.condicao);option.dataset.legacy="true";condition.add(option);}
   for(const key of ["bloco","apartamento","nome","email","telefone","cpf","petNome","vagaGaragem","condicao","proprietarioNome","proprietarioTel"]){const input=document.querySelector('[name="mor-'+key+'"]');if(input)input.value=item[key]||"";}
   moradoresOwnerFields();
-  const cancel=document.getElementById("mor-cancel");if(cancel)cancel.hidden=false;
+  moradoresShowForm();
   document.getElementById("mor-form-title").textContent="Detalhes / editar morador";
   moradoresApplyPermissions();moradoresSetStatus("Detalhes carregados. CPF/RG e contatos são dados pessoais; revise antes de salvar.");
   document.getElementById("mor-name").focus();
  }catch(error){moradoresSetStatus(error?.status===403?"Acesso negado aos detalhes do morador.":(error?.message||"Não foi possível carregar o cadastro."),"err");}
 }
+function moradoresShowForm(){
+ const editor=document.getElementById("mor-editor");if(!editor)return;editor.hidden=false;editor.style.display="";
+ editor.scrollIntoView({block:"start"});
+}
 function moradoresResetForm(){
+ moradoresDetailSequence++;
  const form=document.getElementById("mor-form");if(!form)return;form.reset();moradorEditingId=null;
  for(const option of Array.from(document.getElementById("mor-condition").options))if(option.dataset.legacy)option.remove();
  moradoresOwnerFields();
- const cancel=document.getElementById("mor-cancel");if(cancel)cancel.hidden=true;
+ const editor=document.getElementById("mor-editor");if(editor){editor.hidden=true;editor.style.display="none";}
  const title=document.getElementById("mor-form-title");if(title)title.textContent="Novo morador / unidade";
  moradoresApplyPermissions();
 }
 async function moradoresSave(event){
- event.preventDefault();if(!moradoresApiClient)return;
+ event.preventDefault();if(!moradoresApiClient||moradoresSaving)return;
+ const api=moradoresApiClient,id=moradorEditingId;
  const editing=Boolean(moradorEditingId),action=editing?"update":"create";
  if(!moradoresCan(action)){moradoresSetStatus("Seu perfil não possui autorização para esta operação.","err");return;}
  const data={};for(const key of ["bloco","apartamento","nome","email","telefone","cpf","petNome","vagaGaragem","condicao","proprietarioNome","proprietarioTel"]){const input=document.querySelector('[name="mor-'+key+'"]');data[key]=(input?.value||"").trim();}
  if(!data.bloco||!data.apartamento||!data.nome){moradoresSetStatus("Bloco, apartamento e nome são obrigatórios.","err");return;}
- const save=document.querySelector('#mor-form button[type="submit"]');if(save)save.disabled=true;
+ moradoresSaving=true;moradoresApplyPermissions();
  moradoresSetStatus(editing?"Salvando alterações…":"Cadastrando morador…");
  try{
-  if(editing)await moradoresApiClient.put("/api/v1/moradores/"+encodeURIComponent(moradorEditingId),data);
-  else await moradoresApiClient.post("/api/v1/moradores",data);
-  moradoresResetForm();await moradoresLoad(moradoresApiClient);
-  moradoresSetStatus(editing?"Cadastro atualizado.":"Morador cadastrado com sucesso.","ok");
+  if(editing)await api.put("/api/v1/moradores/"+encodeURIComponent(id),data);
+  else await api.post("/api/v1/moradores",data);
+  if(api!==moradoresApiClient||moduloAtual!=="moradores")return;
+  moradoresResetForm();await moradoresLoad(api);
  }catch(error){moradoresSetStatus(error?.status===403?"A API negou a operação: permissão insuficiente.":error?.status===401?"Sessão expirada. Entre novamente.":(error?.message||"Não foi possível salvar o cadastro."),"err");}
- finally{moradoresApplyPermissions();}
+ finally{if(api===moradoresApiClient){moradoresSaving=false;moradoresApplyPermissions();}}
 }
 function moradoresView(){
  const view=document.getElementById("view");
  view.innerHTML=`<section class="panel">
   <div class="api-toolbar"><div><strong style="font-size:13px">Moradores & Unidades</strong><div class="api-status" id="mor-status" role="status" aria-live="polite">Aguardando sessão Google e API Shadow</div></div><span class="tag">Cadastro residencial</span></div>
   <div class="notice" style="margin:14px 0 18px"><div class="notice-icon">⌂</div><div><strong>Cadastro e vínculo com unidade</strong><p>O cadastro mantém bloco, apartamento, nome, e-mail, telefone, CPF/RG, pet e vaga. A tabela não carrega documentos nem contatos; os detalhes são consultados individualmente ao abrir um cadastro.</p></div></div>
+  <div class="api-toolbar"><button type="button" id="mor-new" class="action-btn primary" disabled>Novo morador</button></div>
+  <div id="mor-editor" hidden style="display:none">
   <div class="section-head"><h2 id="mor-form-title">Novo morador / unidade</h2><span>Campos do cadastro original</span></div>
   <form class="api-form" id="mor-form" style="grid-template-columns:repeat(2,minmax(0,1fr))">
    <div class="field"><label for="mor-bloco">Bloco</label><input id="mor-bloco" name="mor-bloco" required maxlength="80" disabled></div>
@@ -1333,9 +1343,10 @@ function moradoresView(){
    <div class="field"><label for="mor-cpf">CPF / RG</label><input id="mor-cpf" name="mor-cpf" maxlength="40" disabled></div>
    <div class="field"><label for="mor-pet">Pet (espécie / nome)</label><input id="mor-pet" name="mor-petNome" maxlength="120" disabled></div>
    <div class="field"><label for="mor-garage">Vaga / estacionamento</label><input id="mor-garage" name="mor-vagaGaragem" maxlength="80" disabled></div>
-   <div style="grid-column:1/-1;display:flex;justify-content:flex-end;gap:8px"><button type="button" id="mor-cancel" class="action-btn" hidden>Cancelar edição</button><button type="submit" class="action-btn primary" disabled>Salvar morador</button></div>
+   <div style="grid-column:1/-1;display:flex;justify-content:flex-end;gap:8px"><button type="button" id="mor-cancel" class="action-btn">Cancelar</button><button type="submit" class="action-btn primary" disabled>Salvar morador</button></div>
   </form>
   <p class="form-hint">Bloco, apartamento e nome são obrigatórios. CPF/RG permanece como texto, sem validação de formato no contrato atual.</p>
+  </div>
  </section>
  <section class="panel" style="margin-top:16px">
   <div class="api-toolbar"><div><strong style="font-size:13px">Pesquisar e filtrar moradores</strong><div class="api-status">Filtros da API: bloco e nome/apartamento</div></div><span class="tag">Consulta minimizada</span></div>
@@ -1359,6 +1370,8 @@ function moradoresView(){
   <li>Exclusão física continua sem botão na interface; retenção e histórico de desligamento ainda precisam ser definidos.</li>
   <li>O endpoint não oferece paginação e os filtros atuais não incluem e-mail, telefone ou CPF.</li>
  </ul></section>`;
+ moradorEditingId=null;moradoresDetailSequence++;
+ document.getElementById("mor-new").addEventListener("click",()=>{if(moradoresSaving||!moradoresCan("create")||!moradoresApiClient)return;moradoresResetForm();moradoresShowForm();document.getElementById("mor-bloco").focus();});
  document.getElementById("mor-form").addEventListener("submit",moradoresSave);
  document.getElementById("mor-condition").addEventListener("change",moradoresOwnerFields);
  document.getElementById("mor-cancel").addEventListener("click",()=>{moradoresResetForm();moradoresSetStatus("Edição cancelada.");});
@@ -1371,7 +1384,7 @@ window.addEventListener("bravo:session-ready",event=>{
  if(moduloAtual==="moradores")void moradoresLoad(api);moradoresApplyPermissions();
 });
 window.addEventListener("bravo:session-ended",()=>{
- moradoresApiClient=null;moradoresItems=[];moradoresRequestSequence++;moradoresDetailSequence++;moradoresRequestController?.abort();moradoresRequestController=null;moradorEditingId=null;
+ moradoresApiClient=null;moradoresSaving=false;moradoresItems=[];moradoresRequestSequence++;moradoresDetailSequence++;moradoresRequestController?.abort();moradoresRequestController=null;moradorEditingId=null;
  if(moduloAtual==="moradores")moradoresView();
 });
 let planoContasApiClient=null,planoContasRequestSequence=0,planoContasRequestController=null,planoContasAccounts=[],planoContasEditingId=null,planoContasSaving=false;
