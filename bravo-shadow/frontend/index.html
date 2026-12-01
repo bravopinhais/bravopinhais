@@ -74,6 +74,7 @@ try{
 [data-production-only]{display:none}
 :root[data-bravo-production=true] [data-preview-only]{display:none}
 :root[data-bravo-production=true] [data-production-only]{display:revert}
+.cond-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:14px;margin:16px 0}.cond-summary dt{font-size:12px;color:var(--muted)}.cond-summary dd{margin:4px 0 0;overflow-wrap:anywhere}.cond-summary + button,#cond-form{margin-top:12px}
 </style>
 </head>
 <body>
@@ -369,11 +370,14 @@ function condominioCan(action){return hasBravoCapability("condominio:"+action);}
 function condominioStatus(message,kind=""){const node=document.getElementById("cond-status");if(node){node.textContent=message;node.className="api-status"+(kind?" "+kind:"");}}
 function condominioApplyPermissions(){
  const form=document.getElementById("cond-form");if(!form)return;
- const canWrite=condominioCan("update");
+ const canWrite=Boolean(condominioRecord)&&condominioCan("update");
+ const edit=document.getElementById("cond-edit");if(edit)edit.hidden=!canWrite||!form.hidden;
  form.querySelectorAll("input").forEach(input=>{input.disabled=!canWrite;});
  const save=document.getElementById("cond-save");if(save)save.disabled=!canWrite;
 }
 function condominioRenderFields(data){
+ const summary=document.getElementById("cond-summary");
+ if(summary){summary.replaceChildren();for(const [key,label] of condominioFields){const field=document.createElement("div"),term=document.createElement("dt"),value=document.createElement("dd");term.textContent=label;value.textContent=data?.[key]||"—";field.append(term,value);summary.append(field);}summary.hidden=!data||!document.getElementById("cond-form")?.hidden;}
  for(const [key] of condominioFields){const input=document.getElementById("cond-"+key);if(input)input.value=typeof data?.[key]==="string"?data[key]:"";}
 }
 async function condominioLoad(api){
@@ -394,29 +398,39 @@ async function condominioSave(event){
  event.preventDefault();if(!condominioApiClient)return;
  if(!condominioCan("update")){condominioStatus("Seu perfil não possui autorização para atualizar o condomínio.","err");return;}
  const data=Object.fromEntries(condominioFields.map(([key])=>[key,document.getElementById("cond-"+key)?.value.trim()||""]));
+ if(Object.entries(data).every(([key,value])=>value===(condominioRecord?.[key]||"").trim())){condominioSetEditing(false);return;}
  const save=document.getElementById("cond-save");if(save)save.disabled=true;
  condominioStatus("Salvando dados institucionais…");
  try{
   const updated=await condominioApiClient.put("/api/v1/condominio",data);
   if(moduloAtual!=="condominio")return;
   if(!updated||typeof updated!=="object"||Array.isArray(updated)||condominioFields.some(([key])=>updated[key]!==undefined&&updated[key]!==null&&typeof updated[key]!=="string"))throw new Error("A API retornou dados atualizados inválidos.");
-  condominioRecord=updated;condominioRenderFields(updated);condominioStatus("Cadastro institucional atualizado com sucesso.","ok");
+  condominioRecord=updated;condominioSetEditing(false);condominioStatus("Cadastro institucional atualizado com sucesso.","ok");
  }catch(error){
   condominioStatus(error?.status===403?"A API negou a operação: permissão insuficiente.":error?.status===401?"Sessão expirada. Entre novamente.":(error?.message||"Não foi possível salvar o condomínio."),"err");
  }finally{condominioApplyPermissions();}
 }
+function condominioSetEditing(editing){
+ const form=document.getElementById("cond-form");if(!form)return;
+ form.hidden=!editing;
+ condominioRenderFields(condominioRecord);
+ condominioApplyPermissions();
+ if(editing)form.querySelector("input")?.focus();
+ else document.getElementById("cond-edit")?.focus();
+}
 function condominioView(){
  const view=document.getElementById("view");
  const fieldMarkup=condominioFields.map(([key,label])=>`<div class="field"><label for="cond-${key}">${label}</label><input id="cond-${key}" name="${key}" maxlength="200" disabled></div>`).join("");
- view.innerHTML=`<section class="panel">
-  <div class="api-toolbar"><div><strong style="font-size:13px">Dados institucionais do condomínio</strong><div class="api-status" id="cond-status" role="status" aria-live="polite">Aguardando autenticação Google e API HTTPS Shadow</div></div><span class="tag">Cadastro institucional</span></div>
-  <div class="notice" style="margin:14px 0 18px"><div class="notice-icon">⌂</div><div><strong>Identificação e concessionárias</strong><p>Dados cadastrais, contato, endereço e números de instalação/matrícula de energia, gás e água. Os valores não serão preenchidos com exemplos nem recuperados do sistema de produção.</p></div></div>
-  <form class="api-form" id="cond-form" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+ view.innerHTML=`<details class="panel">
+  <summary style="cursor:pointer;font-weight:700">Dados do condomínio</summary>
+  <div class="api-status" id="cond-status" role="status" aria-live="polite">Carregando dados…</div>
+  <dl id="cond-summary" class="cond-summary" hidden></dl>
+  <button type="button" class="action-btn" id="cond-edit" hidden>Editar</button>
+  <form class="api-form" id="cond-form" hidden>
    ${fieldMarkup}
-   <div style="grid-column:1/-1;display:flex;justify-content:flex-end"><button id="cond-save" type="submit" class="action-btn primary" disabled>Salvar alterações</button></div>
+   <div style="grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end"><button id="cond-cancel" type="button" class="action-btn">Cancelar</button><button id="cond-save" type="submit" class="action-btn primary" disabled>Salvar alterações</button></div>
   </form>
-  <p class="form-hint">A consulta e a atualização usam a sessão Google/Bearer e as capacidades independentes condominio:read e condominio:update. Nenhum dado é preenchido por exemplo.</p>
- </section>
+ </details>
  <section class="panel" style="margin-top:16px">
   <div class="api-toolbar"><div><strong style="font-size:13px">Corpo diretivo / Conselho</strong><div class="api-status" id="council-status" role="status" aria-live="polite">Aguardando consulta autorizada</div></div><span class="tag">Composição do conselho</span></div>
   <form class="api-form" id="council-form" style="grid-template-columns:repeat(2,minmax(0,1fr))">
@@ -440,6 +454,8 @@ function condominioView(){
   </ul>
  </section>`;
  const condForm=document.getElementById("cond-form");if(condForm)condForm.addEventListener("submit",condominioSave);
+ document.getElementById("cond-edit")?.addEventListener("click",()=>condominioSetEditing(true));
+ document.getElementById("cond-cancel")?.addEventListener("click",()=>condominioSetEditing(false));
  const councilForm=document.getElementById("council-form");if(councilForm)councilForm.addEventListener("submit",councilSave);
  document.getElementById("council-cancel")?.addEventListener("click",()=>{councilResetForm();councilStatus("Edição cancelada.");});
  document.getElementById("council-search")?.addEventListener("input",councilRenderRows);
