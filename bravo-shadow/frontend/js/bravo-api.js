@@ -148,7 +148,10 @@ export function createBravoApiClient({ apiBase, getAuthorizationHeader, onExpire
     }
   }
   if (typeof window !== "undefined") {
-    window.addEventListener("online", renderPending);
+    if (browserSession) window.addEventListener("online", () => {
+      renderPending();
+      if (pending.size) showSaveFeedback("Conexão restabelecida. Confira os cadastros pendentes e sincronize.", true);
+    });
     window.addEventListener("offline", renderPending);
     window.addEventListener("beforeunload", event => {
       if (pending.size) { event.preventDefault(); event.returnValue = ""; }
@@ -157,6 +160,13 @@ export function createBravoApiClient({ apiBase, getAuthorizationHeader, onExpire
 
   async function request(method, path, body, options = {}) {
     const cadastro = isCadastroMutation(method, path);
+    // A mesma entrada pendente não pode ser enviada paralelamente pelo formulário.
+    const draftKey = method === "POST" && safeCatalogs.has(path) && typeof body?.nome === "string"
+      ? path + ":" + body.nome.normalize("NFKC").trim().toLocaleLowerCase("pt-BR") : null;
+    if (draftKey && pending.has(draftKey) && !options.offlineRetry) {
+      showSaveFeedback("Este cadastro já está na fila offline. Use Sincronizar ou Descartar no painel.", true);
+      throw new BravoApiError("Cadastro já pendente na fila offline.", {status:409});
+    }
     if (cadastro && typeof navigator !== "undefined" && navigator.onLine === false) {
       if (browserSession && method === "POST" && !options.offlineRetry && safeCatalogs.has(path) &&
           body && Object.keys(body).length === 1 && typeof body.nome === "string" &&
