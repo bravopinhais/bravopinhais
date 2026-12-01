@@ -96,7 +96,9 @@ test("módulo Google não persiste token em storage ou cookie", async () => {
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/(^|[^:])\/\/.*$/gm, "$1");
   assert.doesNotMatch(executableSource, /localStorage|sessionStorage|document\.cookie/);
-  assert.match(source, /credentials:\s*"omit"/);
+  assert.match(source, /credentials:\s*"same-origin"/);
+  assert.match(source, /apiRoot \+ "\/api\/v1\/auth\/session"/);
+  assert.match(source, /redirect:\s*"error"/);
   assert.match(source, /cache:\s*"no-store"/);
   assert.match(source, /referrerPolicy:\s*"no-referrer"/);
 });
