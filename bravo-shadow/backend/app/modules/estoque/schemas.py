@@ -26,10 +26,13 @@ class EstoqueInput(BaseModel):
     status: Literal["Ativo", "Inativo"] = "Ativo"
     cor: str = ""
     fotoPath: str = ""
+    fornecedor: str = Field(default="", max_length=180)
+    origem: str = Field(default="", max_length=180)
+    senhaCadeado: str = Field(default="", max_length=80)
 
     @field_validator(
         "item", "etiqueta", "fotoNome", "marca", "linha", "fabricante",
-        "setor", "unidade", "cor", "fotoPath", mode="before",
+        "setor", "unidade", "cor", "fotoPath", "fornecedor", "origem", "senhaCadeado", mode="before",
     )
     @classmethod
     def trim_product_text(cls, value):
