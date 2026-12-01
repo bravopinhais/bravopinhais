@@ -45,6 +45,30 @@ function normalizePath(path, base) {
   return url.href;
 }
 
+// Feedback global: somente após confirmação HTTP e leitura válida da resposta.
+let feedbackTimer;
+function showSaveFeedback(message, warning = false) {
+  if (typeof document === "undefined" || !document.body) return;
+  let card = document.getElementById("sgcondo-save-feedback");
+  if (!card) {
+    card = document.createElement("div");
+    card.id = "sgcondo-save-feedback";
+    Object.assign(card.style, {position:"fixed",right:"16px",bottom:"16px",zIndex:"10000",maxWidth:"min(380px, calc(100vw - 32px))",padding:"16px 20px",borderRadius:"14px",background:"#07182e",color:"#f1f5f9",boxShadow:"0 8px 28px #0006",font:"600 14px/1.5 system-ui"});
+    document.body.append(card);
+  }
+  card.setAttribute("role", warning ? "alert" : "status");
+  card.style.border = "1px solid " + (warning ? "#fbbf24" : "#22d3ee");
+  card.textContent = message;
+  card.hidden = false;
+  clearTimeout(feedbackTimer);
+  feedbackTimer = setTimeout(() => { card.hidden = true; }, warning ? 8000 : 4000);
+}
+function isCadastroMutation(method, path) {
+  return ["POST","PUT","PATCH"].includes(method) &&
+    /^\/api\/v1\/(?!auth(?:\/|$))[^?]+/.test(path) &&
+    !/\/(?:desativar|excluir|cancelar|concluir|aprovar|rejeitar)(?:\/|$)/.test(path);
+}
+
 export function createBravoApiClient({ apiBase, getAuthorizationHeader, onExpired = () => {}, browserSession = false } = {}) {
   const base = normalizeApiBase(apiBase);
   if (browserSession && new URL(base).origin !== window.location.origin) {
@@ -55,6 +79,11 @@ export function createBravoApiClient({ apiBase, getAuthorizationHeader, onExpire
   }
 
   async function request(method, path, body, options = {}) {
+    const cadastro = isCadastroMutation(method, path);
+    if (cadastro && typeof navigator !== "undefined" && navigator.onLine === false) {
+      showSaveFeedback("Sem conexão. O cadastro ainda não foi salvo. Mantenha o formulário aberto e tente novamente.", true);
+      throw new BravoApiError("Sem conexão. O cadastro ainda não foi salvo.");
+    }
     const authorization = browserSession ? null : getAuthorizationHeader();
     if (!browserSession && (
       !authorization ||
@@ -93,6 +122,7 @@ export function createBravoApiClient({ apiBase, getAuthorizationHeader, onExpire
       });
     } catch (error) {
       if (error?.name === "AbortError") throw error;
+      if (cadastro) showSaveFeedback("Conexão instável. Não foi possível confirmar a gravação. Confira o cadastro antes de tentar novamente.", true);
       throw new BravoApiError("Não foi possível comunicar com a API Shadow.");
     }
 
@@ -100,6 +130,7 @@ export function createBravoApiClient({ apiBase, getAuthorizationHeader, onExpire
     const requestId = response.headers.get("X-Request-ID");
     if (response.status === 204) {
       if (!response.ok) throw new BravoApiError("A API recusou a operação.", { status: response.status, requestId });
+      if (cadastro) showSaveFeedback("✓ Cadastro salvo com sucesso!");
       return null;
     }
 
@@ -116,10 +147,11 @@ export function createBravoApiClient({ apiBase, getAuthorizationHeader, onExpire
     if (options.responseType === "blob") return response.blob();
     if (options.responseType === "text") return response.text();
     if (contentType.includes("application/json")) {
-      try { return await response.json(); } catch {
+      try { const result = await response.json(); if (cadastro) showSaveFeedback("✓ Cadastro salvo com sucesso!"); return result; } catch {
         throw new BravoApiError("A API retornou uma resposta inválida.", { status: response.status, requestId });
       }
     }
+    if (cadastro) showSaveFeedback("✓ Cadastro salvo com sucesso!");
     return null;
   }
 
