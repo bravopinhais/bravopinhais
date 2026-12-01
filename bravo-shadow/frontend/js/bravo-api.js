@@ -45,24 +45,28 @@ function normalizePath(path, base) {
   return url.href;
 }
 
-export function createBravoApiClient({ apiBase, getAuthorizationHeader } = {}) {
+export function createBravoApiClient({ apiBase, getAuthorizationHeader, onExpired = () => {}, browserSession = false } = {}) {
   const base = normalizeApiBase(apiBase);
-  if (typeof getAuthorizationHeader !== "function") {
+  if (browserSession && new URL(base).origin !== window.location.origin) {
+    throw new BravoApiError("A sessão do navegador exige a mesma origem.");
+  }
+  if (!browserSession && typeof getAuthorizationHeader !== "function") {
     throw new BravoApiError("A sessão Google não forneceu o provedor de autorização.");
   }
 
   async function request(method, path, body, options = {}) {
-    const authorization = getAuthorizationHeader();
-    if (
+    const authorization = browserSession ? null : getAuthorizationHeader();
+    if (!browserSession && (
       !authorization ||
       typeof authorization.Authorization !== "string" ||
       !/^Bearer\s+\S+$/i.test(authorization.Authorization)
-    ) {
+    )) {
       throw new BravoApiError("Sessão Google ausente ou expirada. Entre novamente.");
     }
 
     const headers = new Headers(options.headers || {});
-    headers.set("Authorization", authorization.Authorization);
+    if (browserSession) headers.set("X-Bravo-Session", "1");
+    else headers.set("Authorization", authorization.Authorization);
     headers.set("Accept", "application/json");
 
     let payload;
@@ -82,7 +86,7 @@ export function createBravoApiClient({ apiBase, getAuthorizationHeader } = {}) {
         headers,
         body: payload,
         cache: "no-store",
-        credentials: "omit",
+        credentials: browserSession ? "same-origin" : "omit",
         referrerPolicy: "no-referrer",
         signal: options.signal,
         redirect: "error",
@@ -92,6 +96,7 @@ export function createBravoApiClient({ apiBase, getAuthorizationHeader } = {}) {
       throw new BravoApiError("Não foi possível comunicar com a API Shadow.");
     }
 
+    if (browserSession && response.status === 401) onExpired();
     const requestId = response.headers.get("X-Request-ID");
     if (response.status === 204) {
       if (!response.ok) throw new BravoApiError("A API recusou a operação.", { status: response.status, requestId });

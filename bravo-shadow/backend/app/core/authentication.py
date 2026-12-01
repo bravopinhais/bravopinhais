@@ -15,6 +15,13 @@ from app.core.authorization import AuthenticatedPrincipal
 from app.modules.usuarios.service import UsuariosService
 
 bearer_scheme = HTTPBearer(auto_error=False)
+SESSION_COOKIE = "__Host-bravo-shadow-session"
+SESSION_HEADER = "X-Bravo-Session"
+
+
+def require_browser_session_request(request: Request) -> None:
+    if request.headers.get(SESSION_HEADER) != "1" or request.headers.get("Sec-Fetch-Site") not in (None, "same-origin"):
+        raise HTTPException(status_code=403, detail="Origem da sessão inválida.")
 
 
 def verify_google_id_token(token: str) -> Mapping[str, Any]:
@@ -91,7 +98,11 @@ async def get_current_principal(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
 ) -> AuthenticatedPrincipal:
     """Dependency reutilizável; exige Bearer ID token Google válido."""
-    if credentials is None or credentials.scheme.lower() != "bearer":
+    token = credentials.credentials if credentials and credentials.scheme.lower() == "bearer" else None
+    if token is None and request.cookies.get(SESSION_COOKIE):
+        require_browser_session_request(request)
+        token = request.cookies[SESSION_COOKIE]
+    if not token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Token de autenticação obrigatório.",
@@ -102,7 +113,7 @@ async def get_current_principal(
         request.app.state, "google_token_verifier", verify_google_id_token
     )
     try:
-        claims = verifier(credentials.credentials)
+        claims = verifier(token)
     except RuntimeError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

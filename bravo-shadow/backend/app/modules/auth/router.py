@@ -7,7 +7,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from psycopg import Error as PostgresError
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.core.authentication import get_current_principal
+from app.core.authentication import SESSION_COOKIE, get_current_principal, require_browser_session_request
+from app.core.authentication import bearer_scheme
+from fastapi.security import HTTPAuthorizationCredentials
 from app.core.authorization import (
     AuthenticatedPrincipal, capabilities_for, require_capability_dependency,
 )
@@ -33,9 +35,11 @@ def _preview_is_master(subject: str) -> bool:
 @router.get("/me")
 def current_user(
     request: Request,
+    response: Response,
     principal: AuthenticatedPrincipal = Depends(get_current_principal),
 ) -> dict[str, object]:
     """Retorna somente a identidade já validada e o perfil interno."""
+    response.headers["Cache-Control"] = "no-store"
     data: dict[str, object] = {
         "subject": principal.subject,
         "email": principal.email,
@@ -51,6 +55,32 @@ def current_user(
         data["is_master"] = principal.profile == "Admin" and _preview_is_master(principal.subject)
     return data
 
+
+
+@router.post("/session")
+def start_browser_session(
+    request: Request,
+    response: Response,
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    principal: AuthenticatedPrincipal = Depends(get_current_principal),
+):
+    require_browser_session_request(request)
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise HTTPException(401, "Credencial Google obrigatória.")
+    response.set_cookie(
+        SESSION_COOKIE, credentials.credentials, max_age=3600, path="/",
+        secure=True, httponly=True, samesite="strict",
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return current_user(request, response, principal)
+
+
+@router.delete("/session", status_code=204)
+def end_browser_session(request: Request):
+    require_browser_session_request(request)
+    response = Response(status_code=204, headers={"Cache-Control": "no-store"})
+    response.delete_cookie(SESSION_COOKIE, path="/", secure=True, httponly=True, samesite="strict")
+    return response
 
 
 @router.post("/master/review-rehearsal")

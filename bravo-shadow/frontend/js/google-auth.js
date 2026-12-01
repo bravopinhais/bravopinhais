@@ -1,8 +1,7 @@
 /**
  * Sessão Google do Bravo Shadow.
  *
- * O ID token é mantido somente em memória e validado pela API do Bravo.
- * Este módulo não grava credenciais em localStorage, sessionStorage ou cookies.
+ * A API valida o ID token e emite o cookie HttpOnly da sessão do Bravo.
  */
 
 let googleSdkPromise;
@@ -83,6 +82,7 @@ export async function initializeGoogleSession({
   apiBase,
   buttonElement,
   onAuthenticated,
+  onPending = () => {},
   onError = () => {},
 }) {
   if (
@@ -128,11 +128,13 @@ export async function initializeGoogleSession({
     currentUser = null;
 
     try {
-      const response = await fetch(apiRoot + "/api/v1/auth/me", {
-        method: "GET",
-        headers: { Authorization: "Bearer " + credential },
+      onPending();
+      const response = await fetch(apiRoot + "/api/v1/auth/session", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + credential, "X-Bravo-Session": "1" },
         cache: "no-store",
-        credentials: "omit",
+        credentials: "same-origin",
+        redirect: "error",
         referrerPolicy: "no-referrer",
         signal: requestController.signal,
       });

@@ -47,17 +47,41 @@ if (root) {
   }
 
   let sessionController = null;
-  let apiClient = null;
-  let disposed = false;
+  let sessionActive = false;
+  let reloading = false;
+  const startup = document.getElementById("bravo-startup");
+  const loginGate = document.getElementById("bravo-login-gate");
+  const signOut = document.getElementById("bravo-sign-out");
 
-  function renderSignedOut(message = "Aguardando autenticação Google.") {
+  function showLogin(message = "", state = "") {
+    startup.hidden = true;
+    loginGate.hidden = false;
+    showStatus(message, state);
+  }
+
+  function enter(user, settings) {
+    if (user?.status !== "Ativo" || typeof user.email !== "string" ||
+        typeof user.profile !== "string" || !Array.isArray(user.capabilities) ||
+        user.capabilities.some(value => typeof value !== "string")) {
+      throw new Error("A API não confirmou o cadastro no Bravo.");
+    }
+
+    const api = createBravoApiClient({
+      apiBase: settings.apiBase,
+      browserSession: true,
+      onExpired() {
+        if (sessionActive && !reloading) {
+          reloading = true;
+          window.location.reload();
+        }
+      },
+    });
+    sessionActive = true;
+    window.dispatchEvent(new CustomEvent("bravo:session-ready", {
+      detail: { api, user: { ...user, isMaster: user.isMaster === true || user.is_master === true } },
+    }));
+    startup.hidden = true;
     root.replaceChildren(status);
-    showStatus(message);
-    const buttonHost = document.createElement("div");
-    buttonHost.id = "bravo-google-button";
-    buttonHost.setAttribute("aria-label", "Entrar com Google");
-    root.append(buttonHost);
-    return buttonHost;
   }
 
   async function start() {
@@ -65,49 +89,73 @@ if (root) {
     try {
       settings = validateConfig(config);
     } catch (error) {
-      showStatus(error.message || disabledMessage);
+      showLogin(error.message || disabledMessage, "err");
       return;
     }
 
-    const buttonHost = renderSignedOut("Carregando autenticação Google…");
+    try {
+      const response = await fetch(settings.apiBase + "/api/v1/auth/me", {
+        headers: { "X-Bravo-Session": "1" },
+        credentials: "same-origin",
+        cache: "no-store",
+        redirect: "error",
+        signal: AbortSignal.timeout(10000),
+      });
+      if (response.ok) {
+        enter(await response.json(), settings);
+        return;
+      }
+      if (response.status !== 401 && response.status !== 403) {
+        throw new Error("Não foi possível verificar a sessão. Atualize a página para tentar de novo.");
+      }
+    } catch (error) {
+      showLogin(error.name === "TimeoutError" ? "A verificação demorou. Atualize a página para tentar de novo." : (error.message || "Não foi possível verificar a sessão."), "err");
+      return;
+    }
+
+    showLogin("Carregando acesso com Google…");
+    const buttonHost = document.createElement("div");
+    buttonHost.id = "bravo-google-button";
+    root.append(buttonHost);
     try {
       sessionController = await initializeGoogleSession({
         ...settings,
         buttonElement: buttonHost,
-        onAuthenticated(session) {
-          if (disposed) return;
-          apiClient = createBravoApiClient({
-            apiBase: settings.apiBase,
-            getAuthorizationHeader: session.getAuthorizationHeader,
-          });
-          window.dispatchEvent(new CustomEvent("bravo:session-ready", {
-            detail: { api: apiClient, user: session.user },
-          }));
-          root.replaceChildren();
+        onPending() {
+          startup.textContent = "Conectando ao Bravo…";
+          startup.hidden = false;
+          loginGate.hidden = true;
         },
-        onError(error) {
-          apiClient = null;
-          window.dispatchEvent(new CustomEvent("bravo:session-ended"));
-          showStatus(error.message || "Não foi possível autenticar.", "err");
-        },
+        onAuthenticated(session) { enter(session.user, settings); },
+        onError(error) { showLogin(error.message || "Não foi possível autenticar.", "err"); },
       });
-      if (!disposed && !sessionController.user) {
-        showStatus("Entre com uma conta Google cadastrada e ativa no Bravo.");
-      }
+      if (!sessionActive) showStatus("");
     } catch (error) {
-      showStatus(error.message || "Não foi possível inicializar o Google.", "err");
+      showLogin(error.message || "Não foi possível inicializar o Google.", "err");
     }
   }
 
-  // Mantém o cliente encapsulado neste módulo; os módulos de negócio serão
-  // conectados por etapas após homologação do endpoint e das permissões.
-  void apiClient;
-  void start();
+  signOut?.addEventListener("click", async () => {
+    signOut.disabled = true;
+    try {
+      const response = await fetch("/api/v1/auth/session", {
+        method: "DELETE",
+        headers: { "X-Bravo-Session": "1" },
+        credentials: "same-origin",
+        redirect: "error",
+      });
+      if (!response.ok) throw new Error("Não foi possível encerrar a sessão. Tente de novo.");
+      sessionActive = false;
+      sessionController?.signOut();
+      window.location.replace(window.location.pathname + window.location.search);
+    } catch {
+      window.alert("Não foi possível encerrar a sessão. Tente de novo.");
+      signOut.disabled = false;
+    }
+  });
+  window.addEventListener("pageshow", event => {
+    if (event.persisted) window.location.reload();
+  });
 
-  window.addEventListener("pagehide", () => {
-    disposed = true;
-    apiClient = null;
-    window.dispatchEvent(new CustomEvent("bravo:session-ended"));
-    sessionController?.dispose();
-  }, { once: true });
+  void start();
 }
