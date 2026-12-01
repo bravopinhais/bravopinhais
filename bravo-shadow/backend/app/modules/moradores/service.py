@@ -67,7 +67,13 @@ class MoradoresService:
 
     def update(self, item_id: str, data: MoradorInput, *, actor: AuthenticatedPrincipal | None = None, request_id: str | None = None) -> Morador:
         self._require_audited_write(actor)
-        item = Morador(id=item_id, **data.model_dump())
+        values = data.model_dump()
+        omitted = {"condicao", "proprietarioNome", "proprietarioTel"} - data.model_fields_set
+        if omitted:
+            current = self.get(item_id)
+            for field in omitted:
+                values[field] = getattr(current, field)
+        item = Morador(id=item_id, **values)
         if self.audit_sink is not None:
             operation = self._audited_repository("replace_audited")
             operation(item_id, item, self._audit_event(actor, "update", item_id, request_id), self.audit_sink)
