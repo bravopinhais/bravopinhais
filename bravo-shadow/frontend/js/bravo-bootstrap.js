@@ -59,14 +59,52 @@ if (root) {
     showStatus(message, state);
   }
 
-  function enter(user, settings) {
+  // Only explicitly approved catalog names; never tokens or session credentials.
+  // Account-specific namespace is a UI isolation boundary, not encryption.
+  async function createOfflineStore(owner) {
+    if (!owner || !window.crypto?.subtle) return null;
+    try {
+      const digest = await window.crypto.subtle.digest("SHA-256", new TextEncoder().encode(owner));
+      const accountKey = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2,"0")).join("");
+      const prefix = "sgcondo-offline-v1:";
+      const key = prefix + accountKey;
+      const storage = window.localStorage;
+      // Remove expired entries for every account without exposing their contents.
+      const now = Date.now();
+      for (let i = storage.length - 1; i >= 0; i--) {
+        const candidate = storage.key(i);
+        if (!candidate?.startsWith(prefix)) continue;
+        try {
+          const data = JSON.parse(storage.getItem(candidate));
+          if (!Array.isArray(data) || !data.length || data.every(item =>
+            !Number.isFinite(item?.created) || now - item.created >= 86400000 || item.created > now)) {
+            storage.removeItem(candidate);
+          }
+        } catch { storage.removeItem(candidate); }
+      }
+      return {
+        load() { return JSON.parse(storage.getItem(key) || "[]"); },
+        save(records) {
+          if (!Array.isArray(records) || records.length > 50) throw new Error("Limite de rascunhos excedido.");
+          if (!records.length) storage.removeItem(key);
+          else storage.setItem(key, JSON.stringify(records));
+        }
+      };
+    } catch { return null; }
+  }
+
+  async function enter(user, settings) {
     if (user?.status !== "Ativo" || typeof user.email !== "string" ||
         typeof user.profile !== "string" || !Array.isArray(user.capabilities) ||
         user.capabilities.some(value => typeof value !== "string")) {
       throw new Error("A API não confirmou o cadastro no Bravo.");
     }
 
+    const offlineOwner = user.email.trim().toLowerCase();
+    const offlineStore = await createOfflineStore(offlineOwner);
     const api = createBravoApiClient({
+      offlineOwner,
+      offlineStore,
       apiBase: settings.apiBase,
       browserSession: true,
       onExpired() {
@@ -102,7 +140,7 @@ if (root) {
         signal: AbortSignal.timeout(10000),
       });
       if (response.ok) {
-        enter(await response.json(), settings);
+        await enter(await response.json(), settings);
         return;
       }
       if (response.status !== 401 && response.status !== 403) {
@@ -126,7 +164,7 @@ if (root) {
           startup.hidden = false;
           loginGate.hidden = true;
         },
-        onAuthenticated(session) { enter(session.user, settings); },
+        onAuthenticated(session) { void enter(session.user, settings).catch(error => showLogin(error.message, "err")); },
         onError(error) { showLogin(error.message || "Não foi possível autenticar.", "err"); },
       });
       if (!sessionActive) showStatus("");
