@@ -95,6 +95,7 @@ try{
 .login-foot{font-size:10px}
 @media(max-width:390px){.login-header{gap:10px;margin-bottom:22px;padding-bottom:16px}.login-mark{width:36px;height:36px}.login-header .theme-control{font-size:11px}}
 .dash-chart-toggle{margin:18px 0}.dash-chart-toggle summary{cursor:pointer;font-weight:700;font-size:13px;padding:12px;border:1px solid var(--line);border-radius:10px}.dash-charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px;margin-top:12px}.dash-chart{padding:16px;background:var(--s2);border:1px solid var(--line);border-radius:12px;min-width:0}.dash-chart h3{font-size:13px;margin:0 0 12px}.dash-chart p{font-size:11px;color:var(--muted)}.dash-bar-row{margin:12px 0}.dash-bar-label{display:flex;flex-wrap:wrap;justify-content:space-between;gap:5px;font-size:12px}.dash-bar-track{background:var(--s3);height:11px;border-radius:8px;overflow:hidden;margin-top:6px}.dash-bar-fill{height:100%;border-radius:8px;background:#36b7a5}.dash-bar-row:nth-child(even) .dash-bar-fill{background:#8b9de0}
+#dash-stock-bars .dash-bar-row:nth-child(1) .dash-bar-fill{background:#22c55e}#dash-stock-bars .dash-bar-row:nth-child(2) .dash-bar-fill{background:#f59e0b}#dash-stock-bars .dash-bar-row:nth-child(3) .dash-bar-fill{background:#ef4444}#dash-stock-bars .dash-bar-row:nth-child(4) .dash-bar-fill{background:#3b82f6}#dash-stock-bars .dash-bar-row:nth-child(5) .dash-bar-fill{background:#9ca3af}#dash-stock-bars .dash-bar-row:nth-child(6) .dash-bar-fill{background:#a78bfa}
 </style>
 </head>
 <body>
@@ -1630,6 +1631,7 @@ function renderDashboardCharts(data){
  const definitions=[
   ["dash-finance-bars",[["A receber","valor_receber"],["A pagar","valor_pagar"]],formatDashboardCurrency],
   ["dash-title-bars",[["A receber","total_titulos_receber"],["A pagar","total_titulos_pagar"]],formatDashboardCount],
+  ["dash-stock-bars",[["Adequado","estoque_adequado"],["Crítico","estoque_critico"],["Zerado","estoque_zerado"],["Excedente","estoque_excedente"],["Inativo","estoque_inativo"],["Sem limites","estoque_sem_limites"]],formatDashboardCount],
   ["dash-operational-bars",[["Produtos","total_produtos_estoque"],["Moradores","total_moradores"],["Documentos","total_documentos"],["Fornecedores","total_fornecedores"],["Empregados","total_empregados"]],formatDashboardCount]
  ];
  for(const [id,fields,format] of definitions){
@@ -1717,6 +1719,7 @@ function dashboardView(){
  <details class="dash-chart-toggle"><summary>Visualizar gráficos</summary><div class="dash-charts">
    <article class="dash-chart"><h3>Valores dos títulos</h3><div id="dash-finance-bars">Dados indisponíveis.</div><p>Totais por tipo; não representam saldo bancário nem fluxo de caixa realizado.</p></article>
    <article class="dash-chart"><h3>Quantidade de títulos</h3><div id="dash-title-bars">Dados indisponíveis.</div><p>Todos os títulos classificados por tipo.</p></article>
+   <article class="dash-chart"><h3>Situação do estoque</h3><div id="dash-stock-bars">Dados indisponíveis.</div><p>Cada produto pertence a uma única classificação. Limites ausentes são sinalizados.</p></article>
    <article class="dash-chart"><h3>Cadastros operacionais</h3><div id="dash-operational-bars">Dados indisponíveis.</div><p>Quantidade de registros por módulo.</p></article>
   </div></details>
  <div class="section-head"><h2>Acesso rápido</h2><span>Navegação para as áreas operacionais</span></div>
