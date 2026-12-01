@@ -55,6 +55,35 @@ class _CatalogRepository:
             finally:
                 cursor.close()
 
+    def _insert_named_catalog_audited(self, table: str, item_id: str, name: str, event, audit_sink) -> None:
+        """Serializa criações por catálogo e verifica nomes na mesma transação."""
+        append = getattr(audit_sink, "append_in_transaction", None)
+        if not callable(append):
+            raise HTTPException(status_code=503, detail="Auditoria transacional indisponível.")
+        if table not in {"bravo_shadow.categorias", "bravo_shadow.motivos_acerto"}:
+            raise ValueError("Catálogo não permitido.")
+        with PostgresUnitOfWork(self._connection_factory) as uow:
+            connection = uow.connection
+            if connection is None:
+                raise RuntimeError("A conexão PostgreSQL não foi aberta.")
+            cursor = connection.cursor()
+            try:
+                # Bloqueio transacional compartilhado entre instâncias da API.
+                cursor.execute("SELECT pg_advisory_xact_lock(hashtext(%s)::bigint)", (table,))
+                cursor.execute(
+                    f"SELECT id FROM {table} WHERE lower(btrim(nome)) = lower(btrim(%s)) LIMIT 1",
+                    (name,),
+                )
+                if cursor.fetchone() is not None:
+                    raise HTTPException(status_code=409, detail="Já existe um cadastro com este nome.")
+                cursor.execute(
+                    f"INSERT INTO {table} (id, nome) VALUES (%s, %s)",
+                    (item_id, name),
+                )
+                append(connection, event)
+            finally:
+                cursor.close()
+
     def _delete(self, table: str, item_id: str, missing_detail: str, reference_detail: str) -> None:
         try:
             changed = self._query(f"DELETE FROM {table} WHERE id = %s", (item_id,))
@@ -105,9 +134,8 @@ class PostgresCategoriasRepository(_CatalogRepository):
             raise HTTPException(status_code=404, detail="Pasta não encontrada.")
 
     def add_audited(self, item_id: str, item: Categoria, event, audit_sink) -> None:
-        self._execute_audited(
-            f"INSERT INTO {self._table} (id, nome) VALUES (%s, %s)",
-            (item_id, item.nome), event, audit_sink,
+        self._insert_named_catalog_audited(
+            self._table, item_id, item.nome, event, audit_sink,
         )
 
     def delete_audited(self, item_id: str, event, audit_sink) -> None:
@@ -167,9 +195,8 @@ class PostgresMotivosAcertoRepository(_CatalogRepository):
             raise HTTPException(status_code=404, detail="Motivo não encontrado.")
 
     def add_audited(self, item_id: str, item: MotivoAcerto, event, audit_sink) -> None:
-        self._execute_audited(
-            f"INSERT INTO {self._table} (id, nome) VALUES (%s, %s)",
-            (item_id, item.nome), event, audit_sink,
+        self._insert_named_catalog_audited(
+            self._table, item_id, item.nome, event, audit_sink,
         )
 
     def delete_audited(self, item_id: str, event, audit_sink) -> None:
