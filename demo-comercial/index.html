@@ -34,6 +34,21 @@
 .login-foot{text-align:center;color:#777780;font-size:10px;margin-top:25px}
 .login-privacy{margin-top:18px;border-top:1px solid #36363d;padding-top:15px;color:#b5b5bd;font-size:11px;line-height:1.65}.login-privacy summary{color:#d6d6df;font-weight:700;cursor:pointer;list-style-position:inside}.login-privacy p{margin:10px 0 0}.login-privacy a{color:#d6d6df}
 @media(max-width:480px){.login-gate{padding:16px}.login-shell{border-radius:20px}}
+
+.dashboard-charts{margin:18px 0 0}
+.dashboard-charts summary{cursor:pointer;width:max-content;max-width:100%}
+.dashboard-charts summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.dashboard-chart-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:14px}
+.dashboard-chart{margin:0;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--s2)}
+.dashboard-chart figcaption{font-weight:700;margin-bottom:14px}
+.dashboard-chart ul{list-style:none;padding:0;margin:0;display:grid;gap:12px}
+.dashboard-chart-label{display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;font-size:13px}
+.dashboard-chart-label span{color:var(--soft)}
+.dashboard-chart-track{height:9px;margin-top:6px;border-radius:8px;background:var(--s3);overflow:hidden}
+.dashboard-chart-bar{display:block;height:100%;border-radius:inherit;background:#91b9fa}
+.dashboard-chart li:nth-child(2) .dashboard-chart-bar{background:#eab088}
+.dashboard-chart li:nth-child(3) .dashboard-chart-bar{background:#91d6b8}
+@media(max-width:720px){.dashboard-chart-grid{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -1357,6 +1372,37 @@ function formatDashboardCurrency(value){
   ? new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(number)
   : "—";
 }
+
+function renderDashboardCharts(data){
+ const groups=[
+  ["dashboard-chart-finance",formatDashboardCurrency,[["A receber",data.valor_receber],["A pagar",data.valor_pagar]]],
+  ["dashboard-chart-records",formatDashboardCount,[["Moradores",data.total_moradores],["Produtos em estoque",data.total_produtos_estoque],["Documentos",data.total_documentos]]]
+ ];
+ for(const [id,format,rows] of groups){
+  const list=document.getElementById(id);
+  if(!list)continue;
+  const scale=Math.max(1,...rows.map(([,value])=>Number(value)||0));
+  list.replaceChildren(...rows.map(([name,value])=>{
+   const item=document.createElement("li");
+   const label=document.createElement("div");
+   label.className="dashboard-chart-label";
+   const caption=document.createElement("span");
+   caption.textContent=name;
+   const amount=document.createElement("strong");
+   amount.textContent=format(value);
+   label.append(caption,amount);
+   const track=document.createElement("div");
+   track.className="dashboard-chart-track";
+   track.setAttribute("aria-hidden","true");
+   const bar=document.createElement("span");
+   bar.className="dashboard-chart-bar";
+   bar.style.width=(100*Math.max(0,Number(value)||0)/scale)+"%";
+   track.append(bar);
+   item.append(label,track);
+   return item;
+  }));
+ }
+}
 async function loadDashboardSummary(api){
  const status=document.getElementById("dashboard-status");
  if(!status||!api||typeof api.get!=="function")return;
@@ -1387,6 +1433,7 @@ async function loadDashboardSummary(api){
    const target=document.querySelector('[data-summary-field="'+key+'"]');
    if(target)target.textContent=value;
   });
+  renderDashboardCharts(data);
   status.textContent="Resumo da demonstração · somente leitura";
   status.className="api-status ok";
  }catch(error){
@@ -1422,6 +1469,14 @@ function dashboardView(){
    <article class="metric"><div class="metric-label">Cadastros auxiliares</div><div class="metric-value" data-summary-field="cadastros_auxiliares">—</div><div class="metric-foot">Plano de contas e formas monetárias</div></article>
   </div>
   
+
+  <details class="dashboard-charts">
+   <summary class="action-btn">Gráficos do painel</summary>
+   <div class="dashboard-chart-grid">
+    <figure class="dashboard-chart"><figcaption>Contas a receber e a pagar</figcaption><ul id="dashboard-chart-finance"></ul></figure>
+    <figure class="dashboard-chart"><figcaption>Cadastros por módulo</figcaption><ul id="dashboard-chart-records"></ul></figure>
+   </div>
+  </details>
  </section>
  <div class="section-head"><h2>Acesso rápido</h2><span>Navegação para as áreas operacionais</span></div>
  <div class="module-grid">
