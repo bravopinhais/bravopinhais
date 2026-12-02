@@ -49,6 +49,15 @@
 .dashboard-chart li:nth-child(2) .dashboard-chart-bar{background:#eab088}
 .dashboard-chart li:nth-child(3) .dashboard-chart-bar{background:#91d6b8}
 @media(max-width:720px){.dashboard-chart-grid{grid-template-columns:1fr}}
+
+.demo-condo-picker{display:flex;align-items:center;gap:8px;color:var(--soft);font-size:12px;font-weight:700}
+.demo-condo-picker select{min-width:0;max-width:100%;min-height:38px;background:var(--s2);color:var(--text);border:1px solid var(--line2);border-radius:8px;padding:6px 8px;font:inherit}
+.demo-condo-picker select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media(max-width:700px){
+ .topbar{height:auto;min-height:58px;flex-wrap:wrap;gap:8px;padding-block:8px}
+ .top-actions{flex-wrap:wrap}
+ .top-actions .env,.top-actions .avatar{display:none}
+}
 </style>
 </head>
 <body>
@@ -59,7 +68,7 @@
   <div class="login-brand"><div class="login-mark" aria-hidden="true">S</div><div><strong>SGCONDO</strong><small>GESTÃO CONDOMINIAL</small></div></div>
   <div class="login-eyebrow">Demonstração comercial</div>
   <h1 id="login-title">Bem-vindo de volta</h1>
-  <p class="login-copy">Conheça a gestão do Residencial Horizonte com acesso de demonstração.</p>
+  <p class="login-copy">Explore dois condomínios fictícios com acesso de demonstração.</p>
   <div class="login-action"><div id="bravo-auth-root"><button class="action-btn" type="button">Entrar na demonstração</button></div></div>
   <div class="login-divider"></div>
   <div class="login-security"><span aria-hidden="true">⛨</span><span>Explore o painel com registros fictícios. As alterações são temporárias.</span></div>
@@ -96,9 +105,9 @@
   <div class="side-foot"><b>Ambiente isolado</b><br>Sem conexão com dados de produção.<br>SGCondo · demonstração comercial</div>
 </aside>
 <main class="main" id="main-content" tabindex="-1">
-  <header class="topbar"><div class="crumb">SGCondo <span aria-hidden="true">/</span> <strong id="breadcrumb">Dashboard</strong></div><div class="top-actions"><div class="env"><span class="dot"></span> DEMONSTRAÇÃO</div><button type="button" class="action-btn" id="bravo-dashboard-signout" hidden>Sair</button><div class="avatar" aria-label="Perfil demonstração">SG</div></div></header>
+  <header class="topbar"><div class="crumb">SGCondo <span aria-hidden="true">/</span> <strong id="breadcrumb">Dashboard</strong></div><div class="top-actions"><label class="demo-condo-picker">Condomínio<select id="demo-condo-select"><option value="horizonte">Residencial Horizonte</option><option value="jardins">Jardins do Lago</option></select></label><div class="env"><span class="dot"></span> DEMONSTRAÇÃO</div><button type="button" class="action-btn" id="bravo-dashboard-signout" hidden>Sair</button><div class="avatar" aria-label="Perfil demonstração">SG</div></div></header>
   <div class="content">
-    <div class="page-head"><div><div class="eyebrow">Plataforma integrada de gestão</div><h1 id="page-title" tabindex="-1">Visão geral</h1><p id="page-subtitle">Visão consolidada do Residencial Horizonte.</p></div></div>
+    <div class="page-head"><div><div class="eyebrow">Plataforma integrada de gestão</div><h1 id="page-title" tabindex="-1">Visão geral</h1><p id="page-subtitle">Visão consolidada do condomínio selecionado.</p></div></div>
     <section class="notice" aria-label="Aviso do ambiente"><div class="notice-icon">✦</div><div><strong>Demonstração comercial</strong><p>Todos os registros são fictícios. Alterações são descartadas ao sair ou recarregar a página.</p></div></section>
     <div id="view" aria-live="polite" aria-atomic="true">
       <section class="panel dashboard-gate" aria-labelledby="dashboard-api-title">
@@ -1451,7 +1460,7 @@ function dashboardView(){
  const view=document.getElementById("view");
  view.innerHTML=`<section class="panel dashboard-gate" aria-labelledby="dashboard-api-title">
   <div class="dashboard-gate-head"><div><div class="eyebrow">Dashboard executivo · visão consolidada</div><h2 id="dashboard-api-title">Painel de gestão do condomínio</h2></div><span class="tag">Dados fictícios</span></div>
-  <p>Indicadores financeiros e operacionais do Residencial Horizonte.</p>
+  <p>Indicadores financeiros e operacionais do condomínio selecionado.</p>
   <div class="api-toolbar"><span class="api-status" id="dashboard-status" role="status" aria-live="polite">Carregando dados fictícios</span><span class="tag">Dados fictícios</span></div>
   <div class="section-head"><h2>Indicadores executivos</h2><span>Resumo disponível no contrato atual da API</span></div>
   <div class="metrics dashboard-metrics" id="dashboard-metrics">
@@ -2276,64 +2285,105 @@ if(location.hash&&modules[location.hash.slice(1)])openModule(location.hash.slice
   "documentos":[{id:"d1",titulo:"Ata de reunião fictícia",pasta:"Administrativo",categoriaId:"cat1",nomeArquivo:"ata-exemplo.txt",dataCadastro:today}],
   "usuarios":[{id:"u1",email:"demo@example.invalid",nome:"Perfil demonstração",loja:"Residencial Horizonte",cargo:"Administração",perfil:"Admin",status:"Ativo"}]
  };
- let records = structuredClone(initial);
+ const gardens = {
+  ...initial,
+  condominio:{nome:"Jardins do Lago",razaoSocial:"Condomínio Jardins do Lago",cidade:"Cidade Exemplo",uf:"PR"},
+  conselheiros:[{id:"j-c1",nome:"Conselheira Exemplo",cargo:"Conselheira",BlocoAp:"C / 301",telefone:""}],
+  financeiro:[
+   {id:"j-f1",tipo:"Receber",historico:"Taxas condominiais do Jardins do Lago",valor:26800,planoContaId:"p1"},
+   {id:"j-f2",tipo:"Pagar",historico:"Manutenção da área de lazer",valor:3900,planoContaId:"p2"}
+  ],
+  "contas-bancarias":[{id:"j-b1",banco:"Banco Exemplo",saldo:43200}],
+  moradores:[
+   {id:"j-m1",nome:"Morador Exemplo 03",bloco:"C",apartamento:"301"},
+   {id:"j-m2",nome:"Morador Exemplo 04",bloco:"D",apartamento:"104"},
+   {id:"j-m3",nome:"Morador Exemplo 05",bloco:"D",apartamento:"204"}
+  ],
+  fornecedores:[{id:"j-for1",cnpj:"",razaoSocial:"Manutenção Jardins Exemplo",nomeFantasia:"Serviços Jardins"}],
+  empregados:[{...initial.empregados[0],id:"j-e1",nome:"Colaborador Exemplo Jardins",empresa:"Equipe Jardins"}],
+  estoque:[{...stock,id:"j-s1",etiqueta:"JARDINS-01",item:"Filtro de piscina",quantidade:8,fornecedor:"Serviços Jardins"}],
+  documentos:[
+   {id:"j-d1",titulo:"Ata de reunião fictícia",pasta:"Administrativo",categoriaId:"cat1",nomeArquivo:"ata-jardins-exemplo.txt",dataCadastro:today},
+   {id:"j-d2",titulo:"Regulamento fictício da piscina",pasta:"Administrativo",categoriaId:"cat1",nomeArquivo:"regulamento-exemplo.txt",dataCadastro:today}
+  ],
+  usuarios:[{...initial.usuarios[0],id:"j-u1",loja:"Jardins do Lago"}]
+ };
  const readCaps = Object.values(MODULE_READ_CAPABILITIES).flat();
  const writeCaps = ["condominio","conselheiros","moradores","fornecedores","empregados","estoque","plano_contas","categorias","motivos_estoque"].flatMap(name => ["create","update","write"].map(action => name + ":" + action));
  const user = {nome:"Demonstração",capabilities:[...readCaps,"conselheiros:read",...writeCaps]};
- function summary() {
-  const receivers = records.financeiro.filter(item => item.tipo === "Receber");
-  const payables = records.financeiro.filter(item => item.tipo === "Pagar");
-  const total = items => items.reduce((sum,item) => sum + Number(item.valor), 0);
-  return {total_titulos_receber:receivers.length,total_titulos_pagar:payables.length,valor_receber:total(receivers),valor_pagar:total(payables),diferenca_titulos:total(receivers)-total(payables),total_produtos_estoque:records.estoque.length,total_moradores:records.moradores.length,total_documentos:records.documentos.length,total_contas_plano:records["plano-contas"].length,total_formas_monetarias:records["formas-monetarias"].length,total_fornecedores:records.fornecedores.length,total_empregados:records.empregados.length};
- }
- async function get(path, options = {}) {
-  const url = new URL(path, location.origin);
-  const route = url.pathname.replace(/^\/api\/v1\//,"");
-  if (route === "dashboard/resumo") return summary();
-  if (route === "relatorios/dre") return {...summary(),receitas:[{codigo:"1.01",nome:"Taxas condominiais",valor:18400,participacao_pct:100}],despesas:[{codigo:"2.01",nome:"Manutenção",valor:1250,participacao_pct:100}],criterio:"Lançamentos fictícios da demonstração",titulos_receber_sem_conta:0,titulos_pagar_sem_conta:0,valor_receber_sem_conta:0,valor_pagar_sem_conta:0};
-  if (route === "configuracoes/modulos") return Object.keys(MODULE_READ_CAPABILITIES).map(chave => ({chave,nome:modules[chave].name,grupo:"Gestão",ativo:true}));
-  if (route === "compras-consumo/export.csv" && options.responseType === "blob") return new Blob(["Mês;Compras;Consumo\n"+today.slice(0,7)+";24;12\n"],{type:"text/csv"});
-  if (route === "compras-consumo") return {kpis:{compras:24,consumo:12,perdasAjustes:0,valorComprado:300,valorConsumido:150,produtosEmAlerta:0},evolucaoMensal:[{mes:today.slice(0,7),quantidadeComprada:24,quantidadeConsumida:12,valorComprado:300,valorConsumido:150}],produtos:[]};
-  const [collection, id] = route.split("/");
-  const data = records[collection];
-  if (!data) throw new Error("Recurso indisponível na demonstração.");
-  if (!id) return structuredClone(data);
-  const item = data.find(entry => entry.id === decodeURIComponent(id));
-  if (!item) throw new Error("Registro fictício não encontrado.");
-  if (collection !== "documentos") return structuredClone(item);
-  const stream = new Blob(["Ata fictícia da reunião do Residencial Horizonte."]).stream().pipeThrough(new CompressionStream("gzip"));
-  const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
-  return {...item,arquivoCompactadoGzip:btoa(String.fromCharCode(...bytes))};
- }
- async function save(path, payload) {
-  const [collection,id] = path.replace(/^\/api\/v1\//,"").split("/");
-  const data = records[collection];
-  if (collection === "condominio") {
-   records.condominio = {...data,...payload};
-   return structuredClone(records.condominio);
+ function createDemoApi(records) {
+  function summary() {
+   const receivers = records.financeiro.filter(item => item.tipo === "Receber");
+   const payables = records.financeiro.filter(item => item.tipo === "Pagar");
+   const total = items => items.reduce((sum,item) => sum + Number(item.valor), 0);
+   return {total_titulos_receber:receivers.length,total_titulos_pagar:payables.length,valor_receber:total(receivers),valor_pagar:total(payables),diferenca_titulos:total(receivers)-total(payables),total_produtos_estoque:records.estoque.length,total_moradores:records.moradores.length,total_documentos:records.documentos.length,total_contas_plano:records["plano-contas"].length,total_formas_monetarias:records["formas-monetarias"].length,total_fornecedores:records.fornecedores.length,total_empregados:records.empregados.length};
   }
-  if (!Array.isArray(data)) throw new Error("Cadastro indisponível na demonstração.");
-  if (!id) {
-   const item = {...payload,id:crypto.randomUUID(),version:1};
-   data.push(item);
-   return structuredClone(item);
+  async function get(path, options = {}) {
+   const url = new URL(path, location.origin);
+   const route = url.pathname.replace(/^\/api\/v1\//,"");
+   if (route === "dashboard/resumo") return summary();
+   if (route === "relatorios/dre") return {...summary(),receitas:[{codigo:"1.01",nome:"Taxas condominiais",valor:summary().valor_receber,participacao_pct:100}],despesas:[{codigo:"2.01",nome:"Manutenção",valor:summary().valor_pagar,participacao_pct:100}],criterio:"Lançamentos fictícios da demonstração",titulos_receber_sem_conta:0,titulos_pagar_sem_conta:0,valor_receber_sem_conta:0,valor_pagar_sem_conta:0};
+   if (route === "configuracoes/modulos") return Object.keys(MODULE_READ_CAPABILITIES).map(chave => ({chave,nome:modules[chave].name,grupo:"Gestão",ativo:true}));
+   if (route === "compras-consumo/export.csv" && options.responseType === "blob") return new Blob(["Mês;Compras;Consumo\n"+today.slice(0,7)+";24;12\n"],{type:"text/csv"});
+   if (route === "compras-consumo") return {kpis:{compras:24,consumo:12,perdasAjustes:0,valorComprado:300,valorConsumido:150,produtosEmAlerta:0},evolucaoMensal:[{mes:today.slice(0,7),quantidadeComprada:24,quantidadeConsumida:12,valorComprado:300,valorConsumido:150}],produtos:[]};
+   const [collection, id] = route.split("/");
+   const data = records[collection];
+   if (!data) throw new Error("Recurso indisponível na demonstração.");
+   if (!id) return structuredClone(data);
+   const item = data.find(entry => entry.id === decodeURIComponent(id));
+   if (!item) throw new Error("Registro fictício não encontrado.");
+   if (collection !== "documentos") return structuredClone(item);
+   const stream = new Blob([item.titulo + " — " + records.condominio.nome + ". Documento fictício."]).stream().pipeThrough(new CompressionStream("gzip"));
+   const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+   return {...item,arquivoCompactadoGzip:btoa(String.fromCharCode(...bytes))};
   }
-  const index = data.findIndex(item => item.id === decodeURIComponent(id));
-  if (index < 0) throw new Error("Registro fictício não encontrado.");
-  const item = data[index];
-  data[index] = {...item,...payload,id:item.id,version:(item.version || 0)+1};
-  return structuredClone(data[index]);
+  async function save(path, payload) {
+   const [collection,id] = path.replace(/^\/api\/v1\//,"").split("/");
+   const data = records[collection];
+   if (collection === "condominio") {
+    records.condominio = {...data,...payload};
+    return structuredClone(records.condominio);
+   }
+   if (!Array.isArray(data)) throw new Error("Cadastro indisponível na demonstração.");
+   if (!id) {
+    const item = {...payload,id:crypto.randomUUID(),version:1};
+    data.push(item);
+    return structuredClone(item);
+   }
+   const index = data.findIndex(item => item.id === decodeURIComponent(id));
+   if (index < 0) throw new Error("Registro fictício não encontrado.");
+   const item = data[index];
+   data[index] = {...item,...payload,id:item.id,version:(item.version || 0)+1};
+   return structuredClone(data[index]);
+  }
+  return {get,post:save,put:save,patch:save};
  }
- const api = {get,post:save,put:save,patch:save};
+ const picker = document.getElementById("demo-condo-select");
+ let apis;
+ function showCondo(moduleId) {
+  const api = apis[picker.value];
+  window.dispatchEvent(new CustomEvent("bravo:session-ready",{detail:{user,api}}));
+  openModule(moduleId);
+ }
  const enter = document.querySelector("#bravo-auth-root button");
  enter.addEventListener("click", () => {
-  records = structuredClone(initial);
-  window.dispatchEvent(new CustomEvent("bravo:session-ready",{detail:{user,api}}));
+  picker.value = "horizonte";
+  apis = {horizonte:createDemoApi(structuredClone(initial)),jardins:createDemoApi(structuredClone(gardens))};
+  showCondo(moduloAtual);
   document.querySelector("#bravo-dashboard-signout").onclick = () => {
    window.dispatchEvent(new Event("bravo:session-ended"));
+   apis = null;
    enter.focus();
   };
-  openModule(moduloAtual);
+ });
+ picker.addEventListener("change", () => {
+  if (!apis || !Object.hasOwn(apis,picker.value)) return;
+  const moduleId = moduloAtual;
+  const chartsOpen = document.querySelector(".dashboard-charts")?.open;
+  window.dispatchEvent(new Event("bravo:session-ended"));
+  showCondo(moduleId);
+  if (chartsOpen) document.querySelector(".dashboard-charts").open = true;
+  picker.focus();
  });
 })();
 </script>
