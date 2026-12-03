@@ -241,27 +241,27 @@ class PostgresDocumentosRepository(_CatalogRepository):
 
     def list(self) -> list[Documento]:
         rows = self._query(
-            f"SELECT {self._columns} FROM {self._table} ORDER BY created_at, id",
+            f"SELECT {self._columns} FROM {self._table} WHERE excluido_em IS NULL ORDER BY created_at, id",
             fetch="all",
         )
         return [self._entity(row) for row in rows]
 
     def get(self, item_id: str) -> Documento | None:
         return self._entity(self._query(
-            f"SELECT {self._columns} FROM {self._table} WHERE id = %s",
+            f"SELECT {self._columns} FROM {self._table} WHERE id = %s AND excluido_em IS NULL",
             (item_id,), fetch="one",
         ))
 
     def list_metadata(self) -> list[DocumentoResumo]:
         rows = self._query(
-            f"SELECT id, pasta, categoria_id, titulo, nome_arquivo "
-            f"FROM {self._table} ORDER BY created_at, id",
+            f"SELECT id, pasta, categoria_id, titulo, nome_arquivo, inativado_em IS NOT NULL "
+            f"FROM {self._table} WHERE excluido_em IS NULL ORDER BY created_at, id",
             fetch="all",
         )
         return [
             DocumentoResumo(
                 id=row[0], pasta=row[1], categoriaId=row[2],
-                titulo=row[3], nomeArquivo=row[4],
+                titulo=row[3], nomeArquivo=row[4], inativo=row[5],
             )
             for row in rows
         ]
@@ -287,7 +287,7 @@ class PostgresDocumentosRepository(_CatalogRepository):
             changed = self._query(
                 f"UPDATE {self._table} SET pasta = %s, categoria_id = %s, "
                 "titulo = %s, nome_arquivo = %s, arquivo_compactado_gzip = %s, "
-                "updated_at = now(), version = version + 1 WHERE id = %s",
+                "updated_at = now(), version = version + 1 WHERE id = %s AND excluido_em IS NULL",
                 (*self._values(item), item_id),
             )
         except Exception as exc:
@@ -315,7 +315,7 @@ class PostgresDocumentosRepository(_CatalogRepository):
             self._execute_audited(
                 f"UPDATE {self._table} SET pasta = %s, categoria_id = %s, "
                 "titulo = %s, nome_arquivo = %s, arquivo_compactado_gzip = %s, "
-                "updated_at = now(), version = version + 1 WHERE id = %s",
+                "updated_at = now(), version = version + 1 WHERE id = %s AND excluido_em IS NULL",
                 (*self._values(item), item_id), event, audit_sink,
                 missing_detail="Documento não encontrado.",
             )
@@ -329,7 +329,7 @@ class PostgresDocumentosRepository(_CatalogRepository):
         try:
             self._execute_audited(
                 f"UPDATE {self._table} SET pasta = %s, categoria_id = %s, titulo = %s, "
-                "updated_at = now(), version = version + 1 WHERE id = %s",
+                "updated_at = now(), version = version + 1 WHERE id = %s AND excluido_em IS NULL",
                 (pasta, categoria_id, titulo, item_id), event, audit_sink,
                 missing_detail="Documento não encontrado.",
             )
@@ -340,7 +340,7 @@ class PostgresDocumentosRepository(_CatalogRepository):
 
     def delete_audited(self, item_id: str, event, audit_sink) -> None:
         self._execute_audited(
-            f"DELETE FROM {self._table} WHERE id = %s", (item_id,),
+            f"DELETE FROM {self._table} WHERE id = %s AND excluido_em IS NULL", (item_id,),
             event, audit_sink, missing_detail="Documento não encontrado.",
         )
 

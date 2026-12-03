@@ -119,6 +119,7 @@ class DocumentoResumo(BaseModel):
     categoriaId: str | None = None
     titulo: str
     nomeArquivo: str
+    inativo: bool = False
 
 
 class DocumentoMetadataInput(BaseModel):
