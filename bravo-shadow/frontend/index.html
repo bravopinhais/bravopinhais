@@ -832,7 +832,7 @@ async function acertoEstoqueLoad(api){
    acertoEstoqueFillSelect("ace-produto",acertoEstoqueProducts,"Selecione um produto",x=>x.item+" · saldo "+Number(x.quantidade).toLocaleString("pt-BR",{maximumFractionDigits:3})+" "+(x.unidade||""));
   }else if(key==="reasons"){
    if(!data.every(x=>x&&typeof x.id==="string"&&typeof x.nome==="string")){problems.push("Catálogo de motivos inválido");continue;}
-   acertoEstoqueReasons=data;acertoEstoqueFillSelect("ace-motivo",data,"Selecione um motivo",x=>x.nome);
+   acertoEstoqueReasons=data.filter(item=>!item.inativo);acertoEstoqueFillSelect("ace-motivo",acertoEstoqueReasons,"Selecione um motivo",x=>x.nome);
   }else{
    if(!data.every(x=>x&&typeof x.id==="string"&&typeof x.data==="string"&&["Entrada","Saída"].includes(x.tipo)&&typeof x.produtoId==="string"&&Number.isFinite(Number(x.quantidade))&&typeof x.motivo==="string")){problems.push("Histórico de movimentações inválido");continue;}
    acertoEstoqueItems=data;
@@ -3340,8 +3340,10 @@ function catalogCan(key,action){return hasBravoCapability(key+":"+action);}
 function catalogStatus(id,message,kind=""){const node=document.getElementById(id);if(node){node.textContent=message;node.className="api-status"+(kind?" "+kind:"");}}
 function catalogRenderRows(tbodyId,items,emptyText){
  const tbody=document.getElementById(tbodyId);if(!tbody)return;tbody.replaceChildren();
- if(!items.length){const row=document.createElement("tr"),cell=document.createElement("td");cell.className="empty-state";cell.textContent=emptyText;row.append(cell);tbody.append(row);return;}
  const category=tbodyId==="pastas-category-rows",key=category?"categorias":"motivos_estoque";
+ const filter=document.getElementById(category?"pastas-category-filter":"pastas-reason-filter")?.value||"all";
+ if(filter!=="all")items=items.filter(item=>Boolean(item.inativo)===(filter==="inactive"));
+ if(!items.length){const row=document.createElement("tr"),cell=document.createElement("td");cell.colSpan=2;cell.className="empty-state";cell.textContent=filter==="all"?emptyText:"Nenhum cadastro nesta situação.";row.append(cell);tbody.append(row);return;}
  const api=catalogApiClient;
  for(const item of items){
   const row=document.createElement("tr"),cell=document.createElement("td"),actions=document.createElement("td"),wrap=document.createElement("div");
@@ -3458,6 +3460,7 @@ function pastasView(){
    <div class="field"><label for="pastas-category-name">Nome da pasta / categoria</label><input id="pastas-category-name" name="nome" maxlength="120" required placeholder="Nome da categoria" disabled></div>
    <button id="pastas-category-save" class="action-btn primary" type="submit" disabled>Cadastrar pasta</button>
   </form>
+  <div class="field" style="max-width:220px;margin:12px 0"><label for="pastas-category-filter">Filtrar por situação</label><select id="pastas-category-filter"><option value="all">Todos</option><option value="active">Ativos</option><option value="inactive">Inativos</option></select></div>
   <div class="api-status" id="pastas-category-status" role="status" aria-live="polite">Aguardando carregamento.</div>
   <div class="data-table-wrap"><table class="data-table record-cards" role="table"><caption>Pastas e categorias cadastradas</caption><thead><tr><th scope="col">Nome</th><th scope="col">Ações</th></tr></thead><tbody id="pastas-category-rows"><tr><td class="empty-state">Aguardando carregamento das categorias.</td></tr></tbody></table></div>
   <div class="section-head"><h2>Motivos de acerto de estoque</h2><span>Entradas e saídas</span></div>
@@ -3465,12 +3468,15 @@ function pastasView(){
    <div class="field"><label for="pastas-reason-name">Nome do motivo</label><input id="pastas-reason-name" name="nome" maxlength="120" required placeholder="Compra, consumo, perda ou avaria" disabled></div>
    <button id="pastas-reason-save" class="action-btn primary" type="submit" disabled>Cadastrar motivo</button>
   </form>
+  <div class="field" style="max-width:220px;margin:12px 0"><label for="pastas-reason-filter">Filtrar por situação</label><select id="pastas-reason-filter"><option value="all">Todos</option><option value="active">Ativos</option><option value="inactive">Inativos</option></select></div>
   <div class="api-status" id="pastas-reason-status" role="status" aria-live="polite">Aguardando carregamento.</div>
   <div class="data-table-wrap"><table class="data-table record-cards" role="table"><caption>Motivos de acerto cadastrados</caption><thead><tr><th scope="col">Nome</th><th scope="col">Ações</th></tr></thead><tbody id="pastas-reason-rows"><tr><td class="empty-state">Aguardando carregamento dos motivos.</td></tr></tbody></table></div>
   
  </section>`;
  document.getElementById("pastas-category-form")?.addEventListener("submit",event=>{event.preventDefault();void catalogCreate("categorias","/api/v1/categorias","pastas-category-name","pastas-category-status");});
  document.getElementById("pastas-reason-form")?.addEventListener("submit",event=>{event.preventDefault();void catalogCreate("motivos_estoque","/api/v1/motivos-acerto-estoque","pastas-reason-name","pastas-reason-status");});
+ document.getElementById("pastas-category-filter")?.addEventListener("change",()=>catalogRenderRows("pastas-category-rows",categoriesItems,"Nenhuma categoria cadastrada."));
+ document.getElementById("pastas-reason-filter")?.addEventListener("change",()=>catalogRenderRows("pastas-reason-rows",reasonsItems,"Nenhum motivo cadastrado."));
  catalogApplyPermissions();if(catalogApiClient)void catalogLoad(catalogApiClient);
 }
 window.addEventListener("bravo:session-ready",event=>{const api=event.detail?.api;if(!api||typeof api.get!=="function"||typeof api.post!=="function")return;catalogApiClient=api;if(moduloAtual==="categorias")void catalogLoad(api);});
