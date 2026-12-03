@@ -151,3 +151,124 @@ def listar_vistorias(request: Request, limit: int = Query(50, ge=1, le=100),
             return result
         finally:
             cur.close()
+
+
+# Modelos reutilizáveis: somente referências a produtos, sem dados de moradores.
+class ModeloVistoriaInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    nome: str = Field(min_length=1, max_length=120)
+    setor: str = Field(min_length=1, max_length=120)
+    tipo: Literal["Entrega antes do uso", "Devolução após o uso", "Conferência de rotina"]
+    produtos: list[str] = Field(min_length=1, max_length=500)
+    ativo: bool = True
+
+
+class ModeloVistoriaCreate(ModeloVistoriaInput):
+    id: UUID
+
+
+_MODELO_KEYS = ("id", "nome", "setor", "tipo", "produtos", "ativo", "criado_em", "atualizado_em")
+_MODELO_COLUMNS = ", ".join(_MODELO_KEYS)
+
+
+def _validar_produtos_modelo(cur, data):
+    ids = data.produtos
+    if len(set(ids)) != len(ids) or any(not x.strip() or len(x) > 200 for x in ids):
+        raise HTTPException(422, "Selecione produtos válidos, sem duplicações.")
+    cur.execute("SELECT id, setor FROM bravo_shadow.estoque "
+                "WHERE id = ANY(%s) AND excluido_em IS NULL AND status = 'Ativo' FOR SHARE", (ids,))
+    found = {row[0]: row[1] or "Geral / Não definido" for row in cur.fetchall()}
+    if any(found.get(x) != data.setor for x in ids):
+        raise HTTPException(422, "Produto indisponível ou fora do setor selecionado.")
+
+
+@router.get("/modelos-vistoria")
+def listar_modelos_vistoria(request: Request, limit: int = Query(50, ge=1, le=100),
+                            offset: int = Query(0, ge=0), incluir_inativos: bool = False,
+                            principal: AuthenticatedPrincipal = Depends(require_capability_dependency("estoque:read"))):
+    factory, sink = _vistoria_storage(request)
+    with PostgresUnitOfWork(factory) as uow:
+        conn = uow.connection
+        cur = conn.cursor()
+        try:
+            cur.execute("SELECT " + _MODELO_COLUMNS + " FROM bravo_shadow.modelos_vistoria_estoque "
+                        "WHERE (%s OR ativo) ORDER BY nome, id LIMIT %s OFFSET %s",
+                        (incluir_inativos, limit, offset))
+            result = [dict(zip(_MODELO_KEYS, row)) for row in cur.fetchall()]
+            sink.append_in_transaction(conn, AuditEvent(actor_subject=principal.subject,
+                action="estoque:modelo_read", entity_type="modelo_vistoria_estoque",
+                request_id=getattr(request.state, "request_id", None)))
+            return result
+        finally:
+            cur.close()
+
+
+@router.post("/modelos-vistoria", status_code=201)
+def criar_modelo_vistoria(data: ModeloVistoriaCreate, request: Request,
+                          principal: AuthenticatedPrincipal = Depends(require_capability_dependency("estoque:create"))):
+    factory, sink = _vistoria_storage(request)
+    with PostgresUnitOfWork(factory) as uow:
+        conn = uow.connection
+        cur = conn.cursor()
+        try:
+            _validar_produtos_modelo(cur, data)
+            cur.execute("INSERT INTO bravo_shadow.modelos_vistoria_estoque "
+                        "(id, nome, setor, tipo, produtos, ativo, criado_por, atualizado_por) "
+                        "VALUES (%s,%s,%s,%s,%s::jsonb,%s,%s,%s) ON CONFLICT (id) DO NOTHING RETURNING " + _MODELO_COLUMNS,
+                        (str(data.id), data.nome, data.setor, data.tipo, json.dumps(data.produtos),
+                         data.ativo, principal.subject, principal.subject))
+            row = cur.fetchone()
+            if row is None:
+                raise HTTPException(409, "Modelo já registrado. Consulte os modelos.")
+            sink.append_in_transaction(conn, AuditEvent(actor_subject=principal.subject,
+                action="estoque:modelo_create", entity_type="modelo_vistoria_estoque", entity_id=str(data.id),
+                request_id=getattr(request.state, "request_id", None)))
+            return dict(zip(_MODELO_KEYS, row))
+        finally:
+            cur.close()
+
+
+@router.put("/modelos-vistoria/{modelo_id}")
+def editar_modelo_vistoria(modelo_id: UUID, data: ModeloVistoriaInput, request: Request,
+                           principal: AuthenticatedPrincipal = Depends(require_capability_dependency("estoque:update"))):
+    factory, sink = _vistoria_storage(request)
+    with PostgresUnitOfWork(factory) as uow:
+        conn = uow.connection
+        cur = conn.cursor()
+        try:
+            _validar_produtos_modelo(cur, data)
+            cur.execute("UPDATE bravo_shadow.modelos_vistoria_estoque SET nome=%s, setor=%s, tipo=%s, "
+                        "produtos=%s::jsonb, ativo=%s, atualizado_por=%s, atualizado_em=now() "
+                        "WHERE id=%s RETURNING " + _MODELO_COLUMNS,
+                        (data.nome, data.setor, data.tipo, json.dumps(data.produtos), data.ativo,
+                         principal.subject, str(modelo_id)))
+            row = cur.fetchone()
+            if row is None:
+                raise HTTPException(404, "Modelo não encontrado.")
+            sink.append_in_transaction(conn, AuditEvent(actor_subject=principal.subject,
+                action="estoque:modelo_update", entity_type="modelo_vistoria_estoque", entity_id=str(modelo_id),
+                request_id=getattr(request.state, "request_id", None)))
+            return dict(zip(_MODELO_KEYS, row))
+        finally:
+            cur.close()
+
+
+@router.post("/modelos-vistoria/{modelo_id}/inativar")
+def inativar_modelo_vistoria(modelo_id: UUID, request: Request,
+                             principal: AuthenticatedPrincipal = Depends(require_capability_dependency("estoque:update"))):
+    factory, sink = _vistoria_storage(request)
+    with PostgresUnitOfWork(factory) as uow:
+        conn = uow.connection
+        cur = conn.cursor()
+        try:
+            cur.execute("UPDATE bravo_shadow.modelos_vistoria_estoque SET ativo=false, atualizado_por=%s, atualizado_em=now() "
+                        "WHERE id=%s RETURNING " + _MODELO_COLUMNS, (principal.subject, str(modelo_id)))
+            row = cur.fetchone()
+            if row is None:
+                raise HTTPException(404, "Modelo não encontrado.")
+            sink.append_in_transaction(conn, AuditEvent(actor_subject=principal.subject,
+                action="estoque:modelo_deactivate", entity_type="modelo_vistoria_estoque", entity_id=str(modelo_id),
+                request_id=getattr(request.state, "request_id", None)))
+            return dict(zip(_MODELO_KEYS, row))
+        finally:
+            cur.close()
