@@ -16,6 +16,27 @@ def list_items(request: Request):
     return get_service(request).list()
 
 
+# Separate opt-in lightweight listing; keep the original API compatible.
+@router.get("/resumo-produtos", dependencies=[Depends(require_capability_dependency("estoque:read"))])
+def list_items_summary(request: Request):
+    return [
+        {**item.model_dump(mode="json", exclude={"fotoCompactadaGzip"}),
+         "temFotoCompactada": bool(item.fotoCompactadaGzip)}
+        for item in get_service(request).list()
+    ]
+
+
+@router.get("/foto/{item_id}", dependencies=[Depends(require_capability_dependency("estoque:read"))])
+def get_item_photo(item_id: str, request: Request):
+    item = get_service(request).get(item_id)
+    return {
+        "id": item.id,
+        "fotoNome": item.fotoNome,
+        "fotoCompactadaGzip": item.fotoCompactadaGzip,
+        "fotoPath": item.fotoPath,
+    }
+
+
 @router.post("", response_model=EstoqueItem, status_code=status.HTTP_201_CREATED)
 def create_item(
     data: EstoqueInput,
