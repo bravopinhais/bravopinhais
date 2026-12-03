@@ -967,7 +967,7 @@ function salvarCacheLocal() {
             else if (moduloId === 'fornecedores') btnNovoHtml = `<button onclick="window.renderModalFornecedor()" class="bg-gradient-to-r from-teal-600 to-teal-700 hover:from-teal-700 hover:to-teal-800 text-white text-xs px-4 py-2.5 rounded-2xl font-bold shadow-md shadow-teal-600/20 transition-all flex items-center gap-2"><i class="fa-solid fa-plus"></i> Novo Fornecedor</button>`;
             else if (moduloId === 'empregados') btnNovoHtml = `<button onclick="window.renderModalEmpregado()" class="bg-gradient-to-r from-teal-600 to-teal-700 hover:from-teal-700 hover:to-teal-800 text-white text-xs px-4 py-2.5 rounded-2xl font-bold shadow-md shadow-teal-600/20 transition-all flex items-center gap-2"><i class="fa-solid fa-plus"></i> Novo Empregado</button>`;
             else if (moduloId === 'categorias') btnNovoHtml = `<button onclick="window.renderModalCategoria()" class="bg-gradient-to-r from-teal-600 to-teal-700 hover:from-teal-700 hover:to-teal-800 text-white text-xs px-4 py-2.5 rounded-2xl font-bold shadow-md shadow-teal-600/20 transition-all flex items-center gap-2"><i class="fa-solid fa-plus"></i> Nova Pasta</button>`;
-            else if (moduloId === 'estoque') btnNovoHtml = `<button onclick="window.renderModalEstoque()" class="bg-gradient-to-r from-teal-600 to-teal-700 hover:from-teal-700 hover:to-teal-800 text-white text-xs px-4 py-2.5 rounded-2xl font-bold shadow-md shadow-teal-600/20 transition-all flex items-center gap-2"><i class="fa-solid fa-plus"></i> Novo Item</button>`;
+            else if (moduloId === 'estoque') btnNovoHtml = `<button onclick="window.renderModalEstoque()" class="bg-gradient-to-r from-teal-600 to-teal-700 hover:from-teal-700 hover:to-teal-800 text-white text-xs px-4 py-2.5 rounded-2xl font-bold shadow-md shadow-teal-600/20 transition-all flex items-center gap-2"><i class="fa-solid fa-plus"></i> Novo Item</button><button type="button" onclick="window.abrirChecklistVistoriaEstoque()" class="bg-slate-700 text-white text-xs px-4 py-2.5 rounded-2xl font-bold flex items-center gap-2"><i class="fa-solid fa-clipboard-check"></i> Checklist de vistoria</button>`;
             else if (moduloId === 'acerto_estoque') btnNovoHtml = `<button onclick="window.renderModalAcertoEstoque()" class="bg-gradient-to-r from-teal-600 to-teal-700 hover:from-teal-700 hover:to-teal-800 text-white text-xs px-4 py-2.5 rounded-2xl font-bold shadow-md shadow-teal-600/20 transition-all flex items-center gap-2"><i class="fa-solid fa-plus"></i> Novo Acerto</button>`;
             else if (moduloId === 'documentos') btnNovoHtml = `<button onclick="window.renderModalDocumento()" class="bg-gradient-to-r from-teal-600 to-teal-700 hover:from-teal-700 hover:to-teal-800 text-white text-xs px-4 py-2.5 rounded-2xl font-bold shadow-md shadow-teal-600/20 transition-all flex items-center gap-2"><i class="fa-solid fa-upload"></i> Inserir Documento</button>`;
             else if (moduloId === 'usuarios') btnNovoHtml = `<button onclick="window.renderModalUsuario()" class="bg-gradient-to-r from-teal-600 to-teal-700 hover:from-teal-700 hover:to-teal-800 text-white text-xs px-4 py-2.5 rounded-2xl font-bold shadow-md shadow-teal-600/20 transition-all flex items-center gap-2"><i class="fa-solid fa-user-plus"></i> Novo Utilizador</button>`;
@@ -2038,7 +2038,65 @@ function visualizarFotoEstoque(id) {
     if (st) visualizarArquivo(st.fotoCompactadaGzip, st.fotoNome || 'produto.jpg');
 }
 
-        function renderEstoqueView() {
+        
+        window.abrirChecklistVistoriaEstoque = function() {
+            const itens = (db.estoque || []).filter(x => x && x.ativo !== false && !['inativo','inativa','excluido','excluído'].includes(String(x.status || '').toLowerCase()));
+            const e = x => escapeHTML(String(x ?? ''));
+            const hoje = new Date().toLocaleDateString('en-CA');
+            abrirModalContainer(`
+                <div class="fixed inset-0 bg-slate-950/70 z-50 flex items-center justify-center p-4">
+                <div class="bg-white rounded-3xl w-full max-w-3xl p-5 shadow-xl space-y-4">
+                <div class="flex justify-between items-center"><h3 class="font-black text-lg">Checklist de vistoria</h3><button type="button" onclick="fecharModalContainer()" aria-label="Fechar">✕</button></div>
+                <p class="text-xs text-slate-500">Selecione os itens do inventário para montar a ficha. A conferência não altera o estoque.</p>
+                <form id="bravo-checklist-form" class="space-y-3 text-sm">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label>Salão / setor<input name="setor" required maxlength="120" class="w-full border rounded-xl p-2" placeholder="Ex.: Quiosque 1"></label>
+                <label>Tipo de vistoria<select name="tipo" class="w-full border rounded-xl p-2"><option>Entrega antes do uso</option><option>Devolução após o uso</option><option>Conferência de inventário</option></select></label>
+                <label>Data<input name="data" type="date" required value="${e(hoje)}" class="w-full border rounded-xl p-2"></label>
+                <label>Morador responsável<input name="morador" maxlength="120" class="w-full border rounded-xl p-2"></label>
+                <label>Bloco / unidade<input name="unidade" maxlength="60" class="w-full border rounded-xl p-2"></label>
+                <label>Reserva / evento<input name="reserva" maxlength="120" class="w-full border rounded-xl p-2"></label>
+                </div>
+                <div class="flex flex-wrap gap-2"><button type="button" id="bravo-check-all" class="border rounded-xl px-3 py-2">Selecionar todos</button><button type="button" id="bravo-check-none" class="border rounded-xl px-3 py-2">Limpar seleção</button></div>
+                <div class="space-y-2 max-h-80 overflow-y-auto">${itens.map((x,i)=>`<div class="border rounded-xl p-3 space-y-2" data-check-row="${i}"><label class="flex gap-2 items-center font-bold"><input type="checkbox" class="bravo-check-item" checked> ${e(x.item || 'Sem descrição')} · ${e(x.etiqueta || 'Sem código')}</label><div class="text-xs">Quantidade esperada: ${e(x.quantidade ?? x.qtd ?? 0)}</div><div class="grid grid-cols-1 sm:grid-cols-2 gap-2"><label>Qtd. conferida<input type="number" min="0" step="any" class="bravo-check-qtd w-full border rounded-xl p-2"></label><label>Situação<select class="bravo-check-status w-full border rounded-xl p-2"><option value="">A conferir</option><option>OK</option><option>Danificado</option><option>Faltando</option><option>Não utilizado</option></select></label></div><label>Observações<input maxlength="300" class="bravo-check-nota w-full border rounded-xl p-2"></label></div>`).join('') || '<p>Nenhum item ativo encontrado.</p>'}</div>
+                <label>Observações gerais<textarea name="observacoes" maxlength="1200" rows="3" class="w-full border rounded-xl p-2"></textarea></label>
+                <div class="flex flex-wrap justify-end gap-2"><button type="button" onclick="fecharModalContainer()" class="border rounded-xl px-4 py-2">Cancelar</button><button type="submit" class="bg-teal-700 text-white rounded-xl px-4 py-2 font-bold">Imprimir / salvar PDF</button></div>
+                </form></div></div>`);
+            const f = document.getElementById('bravo-checklist-form');
+            const rows = Array.from(f.querySelectorAll('[data-check-row]'));
+            document.getElementById('bravo-check-all').onclick = () => rows.forEach(row => row.querySelector('.bravo-check-item').checked = true);
+            document.getElementById('bravo-check-none').onclick = () => rows.forEach(row => row.querySelector('.bravo-check-item').checked = false);
+            f.onsubmit = event => {
+                event.preventDefault();
+                const selecionados = rows.filter(row => row.querySelector('.bravo-check-item').checked);
+                if (!selecionados.length) { alert('Selecione pelo menos um item.'); return; }
+                const data = new FormData(f);
+                const popup = window.open('', '_blank');
+                if (!popup) { alert('Permita a abertura de uma nova janela para imprimir.'); return; }
+                popup.opener = null;
+                const d = popup.document;
+                d.title = 'Checklist de vistoria';
+                const style = d.createElement('style');
+                style.textContent = 'body{font:12px Arial,sans-serif;color:#111;margin:24px}h1{font-size:20px}table{width:100%;border-collapse:collapse;margin:16px 0}td,th{border:1px solid #888;padding:7px;text-align:left;overflow-wrap:anywhere}tr{break-inside:avoid}p{white-space:pre-wrap}.sign{margin-top:48px;border-top:1px solid #333;width:75%;padding:8px} @media print{button{display:none}thead{display:table-header-group}}';
+                d.head.append(style);
+                const add = (tag, value, parent=d.body) => {const n=d.createElement(tag);n.textContent=String(value ?? '');parent.append(n);return n;};
+                add('h1','Checklist de vistoria — Inventário');
+                for (const [key,label] of [['setor','Salão / setor'],['tipo','Tipo'],['data','Data'],['morador','Morador'],['unidade','Bloco / unidade'],['reserva','Reserva / evento']]) add('p',label+': '+(data.get(key)||'—'));
+                const t=d.createElement('table');d.body.append(t);
+                const thead=d.createElement('thead');t.append(thead);
+                const tr=d.createElement('tr');thead.append(tr);
+                ['Item / código','Qtd. esperada','Qtd. conferida','Situação','Observações'].forEach(v=>add('th',v,tr));
+                const tbody=d.createElement('tbody');t.append(tbody);
+                selecionados.forEach(row=>{const x=itens[Number(row.dataset.checkRow)];const tr=d.createElement('tr');tbody.append(tr);[String(x.item||'')+' / '+String(x.etiqueta||''),x.quantidade??x.qtd??0,row.querySelector('.bravo-check-qtd').value,row.querySelector('.bravo-check-status').value,row.querySelector('.bravo-check-nota').value].forEach(v=>add('td',v,tr));});
+                add('p','Observações gerais: '+(data.get('observacoes')||''));
+                add('p','Assinatura do morador responsável').className='sign';
+                add('p','Assinatura do responsável pela vistoria').className='sign';
+                const b=add('button','Imprimir / salvar PDF');b.onclick=()=>popup.print();
+                popup.focus();
+            };
+        };
+
+function renderEstoqueView() {
             let list = db.estoque || [];
             
             let totalCriticos = 0;
