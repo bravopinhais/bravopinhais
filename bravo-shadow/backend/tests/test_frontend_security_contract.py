@@ -42,7 +42,7 @@ def test_browser_session_credentials_are_not_persisted():
 
 
 def test_user_administration_requires_google_session_and_admin_capabilities():
-    assert "Aguardando sessão Google e API HTTPS Shadow" in HTML
+    assert 'id="usr-status" role="status" aria-live="polite">Aguardando acesso' in HTML
     assert 'if(!api||!usuariosCan("read"))return;' in HTML
     assert 'if(!usuariosApiClient||usuariosSaving)return;' in HTML
     assert "Somente Admin possui capacidades de administração de usuários." in HTML
