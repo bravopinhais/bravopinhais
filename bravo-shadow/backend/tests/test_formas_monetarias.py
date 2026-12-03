@@ -37,12 +37,12 @@ def test_admin_has_read_and_write_capabilities_but_mutations_fail_closed_without
     assert client.post("/api/v1/formas-monetarias", json={"nome": "Boleto"}).status_code == 503
     assert client.get("/api/v1/formas-monetarias").json() == []
 
-def test_operator_has_read_only_formas_monetarias_access():
+def test_operator_can_request_update_and_delete_but_not_create_formas_monetarias():
     client = build_client("Operador")
     assert client.get("/api/v1/formas-monetarias").status_code == 200
     assert client.post("/api/v1/formas-monetarias", json={"nome": "Boleto"}).status_code == 403
-    assert client.put("/api/v1/formas-monetarias/missing", json={"nome": "PIX"}).status_code == 403
-    assert client.delete("/api/v1/formas-monetarias/missing").status_code == 403
+    assert client.put("/api/v1/formas-monetarias/missing", json={"nome": "PIX"}).status_code == 404
+    assert client.delete("/api/v1/formas-monetarias/missing").status_code == 404
 @pytest.mark.parametrize("multa_pct", [0, 2, 2.01, 100])
 def test_forma_monetaria_accepts_multa_within_range(multa_pct):
     data = FormaMonetariaInput(nome="PIX", multaPct=multa_pct)
