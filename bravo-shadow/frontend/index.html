@@ -783,7 +783,7 @@ async function acertoEstoqueLoad(api){
  acertoEstoqueProducts=[];acertoEstoqueReasons=[];acertoEstoqueItems=[];
  acertoEstoqueFillSelect("ace-produto",[],"Carregando produtos…",x=>x.item);acertoEstoqueFillSelect("ace-motivo",[],"Carregando motivos…",x=>x.nome);
  const jobs=[];
- if(acertoEstoqueCan("estoque","read"))jobs.push(["products",api.get("/api/v1/estoque",{signal})]);else{acertoEstoqueProducts=[];acertoEstoqueSetStatus("ace-status","Seu perfil não tem permissão para esta ação.","err");}
+ if(acertoEstoqueCan("estoque","read"))jobs.push(["products",api.get("/api/v1/estoque/resumo-produtos",{signal})]);else{acertoEstoqueProducts=[];acertoEstoqueSetStatus("ace-status","Seu perfil não tem permissão para esta ação.","err");}
  if(acertoEstoqueCan("motivos_estoque","read"))jobs.push(["reasons",api.get("/api/v1/motivos-acerto-estoque",{signal})]);else{acertoEstoqueReasons=[];acertoEstoqueSetStatus("ace-status","Seu perfil não tem permissão para esta ação.","err");}
  if(acertoEstoqueCan("acertos_estoque","read"))jobs.push(["history",api.get("/api/v1/acertos-estoque",{signal})]);else{acertoEstoqueItems=[];acertoEstoqueSetStatus("ace-history-status","Seu perfil não tem permissão para esta ação.","err");}
  acertoEstoqueSetStatus("ace-status","Carregando produtos, motivos e histórico…");
@@ -881,13 +881,16 @@ function estoqueApplyPermissions(){
 }
 let estoquePhotoObserver=null;
 let estoquePhotoPending=new WeakMap();
+let estoquePhotoController=new AbortController();
 function estoqueStopPhotoObserver(){
+ estoquePhotoController.abort();
+ estoquePhotoController=new AbortController();
  estoquePhotoObserver?.disconnect();
  estoquePhotoObserver=null;
  estoquePhotoPending=new WeakMap();
 }
 function estoqueSchedulePhoto(cell,item){
- if(!item.fotoCompactadaGzip||!estoqueCan("read"))return;
+ if(!item.temFotoCompactada||!estoqueCan("read"))return;
  if(typeof IntersectionObserver!=="function"){
   // Older browsers: load only after an explicit request.
   const button=document.createElement("button");
@@ -909,22 +912,26 @@ function estoqueSchedulePhoto(cell,item){
 }
 async function estoqueRenderPhoto(cell,item){
  if(!cell.isConnected||moduloAtual!=="estoque"||!estoqueCan("read"))return;
- const encoded=item.fotoCompactadaGzip;
- if(typeof encoded!=="string"||!encoded||encoded.length>2*1024*1024)return;
+ const api=estoqueApiClient,signal=estoquePhotoController.signal;
+ if(!api)return;
  try{
+  const data=await api.get("/api/v1/estoque/foto/"+encodeURIComponent(item.id),{signal});
+  if(signal.aborted||api!==estoqueApiClient||!cell.isConnected||moduloAtual!=="estoque"||!estoqueCan("read")||data?.id!==item.id)return;
+  const encoded=data.fotoCompactadaGzip;
+  if(typeof encoded!=="string"||!encoded||encoded.length>2*1024*1024)return;
   const compressed=Uint8Array.from(atob(encoded),character=>character.charCodeAt(0));
   const photo=await documentosDecompress(compressed);
   const header=new Uint8Array(await photo.slice(0,12).arrayBuffer());
   const type=header[0]===255&&header[1]===216&&header[2]===255?"image/jpeg":
    header[0]===137&&header[1]===80&&header[2]===78&&header[3]===71?"image/png":
    String.fromCharCode(...header.slice(0,4))==="RIFF"&&String.fromCharCode(...header.slice(8,12))==="WEBP"?"image/webp":null;
-  if(!type||!cell.isConnected||moduloAtual!=="estoque"||!estoqueCan("read"))return;
+  if(!type||signal.aborted||api!==estoqueApiClient||!cell.isConnected||moduloAtual!=="estoque"||!estoqueCan("read"))return;
   const image=document.createElement("img");
   image.alt="Foto de "+item.item;
   image.width=48;image.height=48;image.decoding="async";
   image.style.objectFit="contain";
   const url=URL.createObjectURL(new Blob([photo],{type}));
-  image.addEventListener("load",()=>{URL.revokeObjectURL(url);if(cell.isConnected&&moduloAtual==="estoque"&&estoqueCan("read"))cell.replaceChildren(image);},{once:true});
+  image.addEventListener("load",()=>{URL.revokeObjectURL(url);if(!signal.aborted&&api===estoqueApiClient&&cell.isConnected&&moduloAtual==="estoque"&&estoqueCan("read"))cell.replaceChildren(image);},{once:true});
   image.addEventListener("error",()=>URL.revokeObjectURL(url),{once:true});
   image.src=url;
  }catch{
@@ -1017,7 +1024,7 @@ async function estoqueLoad(api){
  const sequence=++estoqueRequestSequence;estoqueRequestController?.abort();estoqueRequestController=new AbortController();
  estoqueSetStatus("Consultando inventário autorizado…");
  try{
-  const data=await api.get("/api/v1/estoque",{signal:estoqueRequestController.signal});
+  const data=await api.get("/api/v1/estoque/resumo-produtos",{signal:estoqueRequestController.signal});
   if(sequence!==estoqueRequestSequence||moduloAtual!=="estoque")return;
   const fields=["id","item","etiqueta","marca","linha","fabricante","dataCadastro","setor","unidade","status","cor","fotoPath","fornecedor","origem","senhaCadeado"];
   if(!Array.isArray(data)||data.some(item=>!item||fields.some(key=>typeof item[key]!=="string")||["quantidade","minimo","maximo","valorUnitario"].some(key=>!Number.isFinite(Number(item[key])))))throw new Error("A API retornou uma lista de produtos inválida.");
@@ -1066,13 +1073,18 @@ async function estoqueSave(event){
  if(duplicateCode&&(!wasEditing||normalizeStock(estoqueItems.find(item=>item.id===editId)?.etiqueta)!==normalizeStock(payload.etiqueta))){estoqueSetStatus("Código já cadastrado para "+duplicateCode.item+". Confira o produto existente.","err");return;}
  const duplicateDescription=!wasEditing&&otherProducts.find(item=>["item","marca","setor"].every(key=>normalizeStock(item[key])===normalizeStock(payload[key])));
  if(duplicateDescription&&!window.confirm("Já existe um produto com a mesma descrição, marca e setor. Deseja cadastrar outro mesmo assim?"))return;
- const existing=wasEditing?estoqueItems.find(item=>item.id===estoqueEditingId):null;
- payload.fotoNome=existing?.fotoNome||"";payload.fotoCompactadaGzip=existing?.fotoCompactadaGzip||"";payload.fotoPath=existing?.fotoPath||"";
+ payload.fotoNome="";payload.fotoCompactadaGzip="";payload.fotoPath="";
  const photo=document.getElementById("est-foto")?.files?.[0];
  estoqueSaving=true;estoqueApplyPermissions();
  estoqueSetStatus(wasEditing?"Salvando alterações…":"Cadastrando produto…");
  try{
   if(photo){estoqueSetStatus("Preparando foto…");Object.assign(payload,await estoquePreparePhoto(photo));}
+  else if(wasEditing){
+   // Fetch the current image, never silently replace it with an empty field.
+   const current=await api.get("/api/v1/estoque/foto/"+encodeURIComponent(editId));
+   if(current?.id!==editId||["fotoNome","fotoCompactadaGzip","fotoPath"].some(key=>typeof current[key]!=="string"))throw new Error("Não foi possível confirmar a foto existente. Nenhuma alteração foi salva.");
+   for(const key of ["fotoNome","fotoCompactadaGzip","fotoPath"])payload[key]=current[key];
+  }
   if(api!==estoqueApiClient||moduloAtual!=="estoque"||estoqueEditingId!==editId||!estoqueCan(action))throw new Error("Cadastro interrompido. Abra o produto novamente.");
   if(wasEditing)await api.put("/api/v1/estoque/"+encodeURIComponent(editId),payload);
   else await api.post("/api/v1/estoque",payload);
