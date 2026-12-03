@@ -1009,6 +1009,12 @@ def test_catalog_status_migration_preserves_existing_records(postgres_inventory_
                 FOR SELECT TO bravo_shadow_auth_preview USING (true);
             INSERT INTO bravo_shadow.categorias (id,nome) VALUES ('cat-old','Pasta original');
             INSERT INTO bravo_shadow.motivos_acerto (id,nome) VALUES ('mot-old','Motivo original');
+            INSERT INTO bravo_shadow.categorias (id,nome) VALUES ('cat-unused','Pasta sem vínculo');
+            INSERT INTO bravo_shadow.motivos_acerto (id,nome) VALUES ('mot-unused','Motivo sem vínculo');
+            INSERT INTO bravo_shadow.estoque (id,item,quantidade,minimo,maximo)
+                VALUES ('stock-old','Produto histórico',5,0,100);
+            INSERT INTO bravo_shadow.acertos_estoque (id,data,tipo,produto_id,quantidade,motivo,motivo_id)
+                VALUES ('movement-old',now(),'Entrada','stock-old',1,'Motivo original','mot-old');
             INSERT INTO bravo_shadow.documentos (id,titulo,nome_arquivo,arquivo_compactado_gzip,categoria_id)
                 VALUES ('doc-old','Documento histórico','ata.txt','fixture','cat-old');
         """, prepare=False)
@@ -1041,11 +1047,33 @@ def test_catalog_status_migration_preserves_existing_records(postgres_inventory_
         repository.set_inactive_audited(item_id, False, event("reactivate"), sink)
         assert repository.get(item_id).nome == "Nome revisado"
         assert repository.get(item_id).inativo is False
+        # Active records cannot be deleted even by the restricted backend.
+        with pytest.raises(HTTPException) as active_error:
+            repository.delete_audited(item_id, event("delete"), sink)
+        assert active_error.value.status_code == 404
+        repository.set_inactive_audited(item_id, True, event("deactivate"), sink)
+        # Historical references remain protected by foreign keys.
+        with pytest.raises(HTTPException) as linked_error:
+            repository.delete_audited(item_id, event("delete"), sink)
+        assert linked_error.value.status_code == 409
+        assert repository.get(item_id).inativo is True
+        repository.set_inactive_audited(item_id, False, event("reactivate"), sink)
+        unused_id = "cat-unused" if key == "categorias" else "mot-unused"
+        def unused_event(action):
+            return AuditEvent(actor_subject="synthetic-catalog", action=f"{key}:{action}",
+                              entity_type=entity, entity_id=unused_id, outcome="success",
+                              request_id=f"test-unused-{action}")
+        repository.set_inactive_audited(unused_id, True, unused_event("deactivate"), sink)
+        repository.delete_audited(unused_id, unused_event("delete"), sink)
+        assert repository.get(unused_id) is None
 
     with psycopg.connect(url) as conn:
         assert conn.execute("SELECT categoria_id FROM bravo_shadow.documentos WHERE id='doc-old'").fetchone()[0] == "cat-old"
         for table in ("categorias", "motivos_acerto"):
             for role in ("anon", "authenticated", "service_role"):
                 assert not conn.execute("SELECT has_any_column_privilege(%s, %s, 'UPDATE')", (role, "bravo_shadow." + table)).fetchone()[0]
-            assert not conn.execute("SELECT has_table_privilege('bravo_shadow_auth_preview', %s, 'DELETE')", ("bravo_shadow." + table,)).fetchone()[0]
-        assert conn.execute("SELECT count(*) FROM bravo_shadow.audit_events WHERE entity_id IN ('cat-old','mot-old')").fetchone()[0] == 6
+                assert not conn.execute("SELECT has_table_privilege(%s, %s, 'DELETE')", (role, "bravo_shadow." + table)).fetchone()[0]
+            assert conn.execute("SELECT has_table_privilege('bravo_shadow_auth_preview', %s, 'DELETE')", ("bravo_shadow." + table,)).fetchone()[0]
+        assert conn.execute("SELECT motivo_id FROM bravo_shadow.acertos_estoque WHERE id='movement-old'").fetchone()[0] == "mot-old"
+        assert conn.execute("SELECT count(*) FROM bravo_shadow.audit_events WHERE entity_id IN ('cat-old','mot-old')").fetchone()[0] == 10
+        assert conn.execute("SELECT count(*) FROM bravo_shadow.audit_events WHERE entity_id IN ('cat-unused','mot-unused') AND action LIKE '%:delete'").fetchone()[0] == 2
