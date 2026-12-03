@@ -18,6 +18,7 @@ class Cadastro(StrEnum):
     FORNECEDORES = "fornecedores"
     EMPREGADOS = "empregados"
     ESTOQUE = "estoque"
+    CONSELHEIROS = "conselheiros"
 
 
 class Acao(StrEnum):
@@ -47,6 +48,7 @@ _NOMES = {
     Cadastro.FORNECEDORES: "razao_social",
     Cadastro.EMPREGADOS: "nome",
     Cadastro.ESTOQUE: "item",
+    Cadastro.CONSELHEIROS: "nome",
 }
 
 

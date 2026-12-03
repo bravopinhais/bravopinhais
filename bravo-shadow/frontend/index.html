@@ -252,7 +252,7 @@ function hasBravoCapability(capability){
  return Boolean(bravoCurrentUser&&Array.isArray(bravoCurrentUser.capabilities)&&bravoCurrentUser.capabilities.includes(capability));
 }
 function canReadBravoModule(moduleId){
- if(moduleId==="lixeira")return ["moradores","fornecedores","empregados","estoque"].some(id=>hasBravoCapability(id+":read")&&hasBravoCapability(id+":delete"));
+ if(moduleId==="lixeira")return ["moradores","fornecedores","empregados","estoque","conselheiros"].some(id=>hasBravoCapability(id+":read")&&hasBravoCapability(id+":delete"));
  const required=MODULE_READ_CAPABILITIES[moduleId];
  return !bravoCurrentUser||!required||required.some(hasBravoCapability);
 }
@@ -356,12 +356,14 @@ function councilRenderRows(){
  tbody.replaceChildren();
  const term=(document.getElementById("council-search")?.value||"").trim().toLocaleLowerCase("pt-BR");
  const filtered=councilItems.filter(item=>[item.nome,item.cargo,item.BlocoAp].some(value=>String(value||"").toLocaleLowerCase("pt-BR").includes(term)));
- if(!filtered.length){const row=document.createElement("tr"),cell=document.createElement("td");cell.colSpan=5;cell.className="empty-state";cell.textContent=councilItems.length?"Nenhum conselheiro corresponde à pesquisa.":"Nenhum conselheiro cadastrado.";row.append(cell);tbody.append(row);return;}
+ if(!filtered.length){const row=document.createElement("tr"),cell=document.createElement("td");cell.colSpan=6;cell.className="empty-state";cell.textContent=councilItems.length?"Nenhum conselheiro corresponde à pesquisa.":"Nenhum conselheiro cadastrado.";row.append(cell);tbody.append(row);return;}
  for(const item of filtered){
   const row=document.createElement("tr");
-  for(const value of [item.nome,item.cargo,item.BlocoAp||"—",item.telefone||"—"]){const cell=document.createElement("td");cell.textContent=value;row.append(cell);}
+  for(const value of [item.nome,item.cargo,item.BlocoAp||"—",item.telefone||"—",item.inativo?"Inativo":"Ativo"]){const cell=document.createElement("td");cell.textContent=value;row.append(cell);}
   const actions=document.createElement("td"),wrap=document.createElement("div");wrap.className="row-actions";
   if(councilCan("update")){const edit=document.createElement("button");edit.type="button";edit.className="action-btn";edit.textContent="Editar";edit.addEventListener("click",()=>councilStartEdit(item.id));wrap.append(edit);}
+  appendInactivationAction(wrap,"conselheiros",item,councilApiClient,councilLoad);
+  appendTrashAction(wrap,"conselheiros",item,councilApiClient,councilLoad,councilStatus);
   actions.append(wrap);row.append(actions);tbody.append(row);
  }
 }
@@ -484,7 +486,7 @@ function condominioView(){
    <div style="grid-column:1/-1;display:flex;justify-content:flex-end;gap:8px"><button id="council-cancel" type="button" class="action-btn" hidden>Cancelar edição</button><button id="council-save" type="submit" class="action-btn primary" disabled>Adicionar conselheiro</button></div>
   </form>
   <div class="api-toolbar"><input id="council-search" type="search" placeholder="Buscar por nome, cargo ou bloco/apartamento" aria-label="Buscar conselheiros" disabled></div>
-  <div class="data-table-wrap"><table class="data-table record-cards" role="table"><caption>Integrantes do conselho</caption><thead><tr><th scope="col">Nome</th><th scope="col">Cargo</th><th scope="col">Bloco / Apartamento</th><th scope="col">Telefone</th><th scope="col">Ações</th></tr></thead><tbody id="council-rows"><tr><td colspan="5" class="empty-state">Aguardando consulta autenticada. Nenhum integrante fictício será exibido.</td></tr></tbody></table></div>
+  <div class="data-table-wrap"><table class="data-table record-cards" role="table"><caption>Integrantes do conselho</caption><thead><tr><th scope="col">Nome</th><th scope="col">Cargo</th><th scope="col">Bloco / Apartamento</th><th scope="col">Telefone</th><th scope="col">Situação</th><th scope="col">Ações</th></tr></thead><tbody id="council-rows"><tr><td colspan="6" class="empty-state">Aguardando consulta autenticada. Nenhum integrante fictício será exibido.</td></tr></tbody></table></div>
   <p class="form-hint">Administradores podem cadastrar e editar contas.</p>
  </section>
  `;
@@ -3294,7 +3296,7 @@ function appendTrashAction(wrap,cadastro,item,api,refresh,report){
  wrap.append(button,feedback);
 }
 
-const trashCatalogs=[["moradores","Moradores"],["fornecedores","Fornecedores"],["empregados","Empregados"],["estoque","Estoque"]];
+const trashCatalogs=[["moradores","Moradores"],["fornecedores","Fornecedores"],["empregados","Empregados"],["estoque","Estoque"],["conselheiros","Conselheiros"]];
 let trashApi=null;
 window.addEventListener("bravo:session-ready",event=>{
  trashApi=event.detail?.api??null;
