@@ -519,6 +519,7 @@ function fornecedoresRenderRows(){
   for(const value of [item.cnpj,item.razaoSocial]){const cell=document.createElement("td");cell.textContent=value;row.append(cell);}
   const actions=document.createElement("td"),wrap=document.createElement("div");wrap.className="row-actions";
   if(fornecedoresCan("update")){const edit=document.createElement("button");edit.type="button";edit.className="action-btn";edit.textContent="Editar";edit.addEventListener("click",()=>fornecedoresStartEdit(item.id));wrap.append(edit);}
+  appendTrashAction(wrap,"fornecedores",item,fornecedoresApiClient,fornecedoresLoad,fornecedoresSetStatus);
   actions.append(wrap);row.append(actions);tbody.append(row);
  }
 }
@@ -823,6 +824,7 @@ function estoqueRenderRows(){
    toggle.addEventListener("click",()=>estoqueStartEdit(item.id,nextStatus));wrap.append(toggle);
   }
   if(estoqueCan("read")){const label=document.createElement("button");label.type="button";label.className="action-btn";label.textContent="Etiqueta";label.addEventListener("click",()=>estoquePrintLabels(item.id));wrap.append(label);}
+  appendTrashAction(wrap,"estoque",item,estoqueApiClient,estoqueLoad,estoqueSetStatus);
   actions.append(wrap);row.append(actions);tbody.append(row);
   void estoqueRenderPhoto(photoCell,item);
  }
@@ -1131,6 +1133,7 @@ function empregadosRenderRows(){
   for(const value of [item.nome,item.cargo,item.empresa||"—"]){const cell=document.createElement("td");cell.textContent=value;row.append(cell);}
   const actions=document.createElement("td"),wrap=document.createElement("div");wrap.className="row-actions";
   if(empregadosCan("update")){const edit=document.createElement("button");edit.type="button";edit.className="action-btn";edit.textContent="Editar";edit.addEventListener("click",()=>empregadosStartEdit(item.id));wrap.append(edit);}
+  appendTrashAction(wrap,"empregados",item,empregadosApiClient,empregadosLoad,empregadosSetStatus);
   actions.append(wrap);row.append(actions);tbody.append(row);
  }
 }
@@ -1400,8 +1403,8 @@ function moradoresRenderRows(){
    view.addEventListener("click",()=>void moradoresOpenDetail(item.id,true,view));wrap.append(view);
   }
   if(moradoresCan("update")){const edit=document.createElement("button");edit.type="button";edit.className="action-btn";edit.textContent="Editar";edit.addEventListener("click",()=>void moradoresOpenDetail(item.id,false,edit));wrap.append(edit);}
-  if(moradoresDeleteEnabled&&moradoresCan("delete")){const del=document.createElement("button");del.type="button";del.className="action-btn";del.textContent="Excluir";del.disabled=moradoresSaving||moradoresImportBusy;del.addEventListener("click",()=>void moradoresDelete(item));wrap.append(del);}
   const feedback=document.createElement("span");feedback.className="mor-card-feedback api-status err";feedback.setAttribute("role","status");wrap.append(feedback);
+  appendTrashAction(wrap,"moradores",item,moradoresApiClient,moradoresLoad,moradoresSetStatus);
   actions.append(wrap);row.append(actions);tbody.append(row);
  }
 }
@@ -3240,6 +3243,28 @@ function privacidadeView(){
  </section>`;
 }
 
+
+
+function appendTrashAction(wrap,cadastro,item,api,refresh,report){
+ if(!api||!hasBravoCapability(cadastro+":read")||!hasBravoCapability(cadastro+":delete"))return;
+ const button=document.createElement("button");
+ button.type="button";button.className="action-btn";button.textContent="Excluir";
+ const feedback=document.createElement("span");
+ feedback.setAttribute("role","status");feedback.className="api-status err";
+ button.addEventListener("click",async()=>{
+  if(button.disabled||!window.confirm("Mover este cadastro para a lixeira? Você poderá restaurá-lo depois."))return;
+  button.disabled=true;feedback.textContent="";
+  try{
+   await api.post("/api/v1/lixeira/"+cadastro+"/"+encodeURIComponent(item.id)+"/excluir");
+   if(!button.isConnected)return;
+   wrap.closest("tr")?.remove();
+   if(await refresh(api)===true)report("Cadastro movido para a lixeira.");
+  }catch(error){
+   if(button.isConnected)feedback.textContent=error?.message||"Não foi possível mover o cadastro para a lixeira.";
+  }finally{button.disabled=false;}
+ });
+ wrap.append(button,feedback);
+}
 
 const trashCatalogs=[["moradores","Moradores"],["fornecedores","Fornecedores"],["empregados","Empregados"],["estoque","Estoque"]];
 let trashApi=null;

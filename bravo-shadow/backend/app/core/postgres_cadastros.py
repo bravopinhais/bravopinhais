@@ -82,14 +82,14 @@ class PostgresMoradoresRepository(_PostgresCadastroRepository):
 
     def list(self) -> list[Morador]:
         rows = self._query(
-            f"SELECT {self._columns} FROM {self._table} ORDER BY bloco, apartamento, nome, id",
+            f"SELECT {self._columns} FROM {self._table} WHERE excluido_em IS NULL ORDER BY bloco, apartamento, nome, id",
             fetch="all",
         )
         return [self._entity(row) for row in rows]
 
     def get(self, item_id: str) -> Morador | None:
         return self._entity(self._query(
-            f"SELECT {self._columns} FROM {self._table} WHERE id = %s",
+            f"SELECT {self._columns} FROM {self._table} WHERE id = %s AND excluido_em IS NULL",
             (item_id,), fetch="one",
         ))
 
@@ -108,14 +108,14 @@ class PostgresMoradoresRepository(_PostgresCadastroRepository):
         changed = self._query(
             f"UPDATE {self._table} SET bloco = %s, apartamento = %s, nome = %s, "
             "email = %s, telefone = %s, cpf = %s, pet_nome = %s, vaga_garagem = %s, condicao = %s, proprietario_nome = %s, proprietario_tel = %s, "
-            "updated_at = now(), version = version + 1 WHERE id = %s",
+            "updated_at = now(), version = version + 1 WHERE id = %s AND excluido_em IS NULL",
             (*self._values(item), item_id),
         )
         if not changed:
             raise self._missing("Morador não encontrado.")
 
     def delete(self, item_id: str) -> None:
-        changed = self._query(f"DELETE FROM {self._table} WHERE id = %s", (item_id,))
+        changed = self._query(f"DELETE FROM {self._table} WHERE id = %s AND excluido_em IS NULL", (item_id,))
         if not changed:
             raise self._missing("Morador não encontrado.")
 
@@ -127,7 +127,7 @@ class PostgresMoradoresRepository(_PostgresCadastroRepository):
 
     def replace_audited(self, item_id: str, item: Morador, event: Any, audit_sink: Any) -> None:
         self._execute_audited(
-            f"UPDATE {self._table} SET bloco = %s, apartamento = %s, nome = %s, email = %s, telefone = %s, cpf = %s, pet_nome = %s, vaga_garagem = %s, condicao = %s, proprietario_nome = %s, proprietario_tel = %s, updated_at = now(), version = version + 1 WHERE id = %s",
+            f"UPDATE {self._table} SET bloco = %s, apartamento = %s, nome = %s, email = %s, telefone = %s, cpf = %s, pet_nome = %s, vaga_garagem = %s, condicao = %s, proprietario_nome = %s, proprietario_tel = %s, updated_at = now(), version = version + 1 WHERE id = %s AND excluido_em IS NULL",
             (*self._values(item), item_id), event, audit_sink, missing_detail="Morador não encontrado.",
         )
 
@@ -161,7 +161,7 @@ class PostgresMoradoresRepository(_PostgresCadastroRepository):
                 cursor.close()
 
     def delete_audited(self, item_id: str, event: Any, audit_sink: Any) -> None:
-        self._execute_audited(f"DELETE FROM {self._table} WHERE id = %s", (item_id,), event, audit_sink, missing_detail="Morador não encontrado.")
+        self._execute_audited(f"DELETE FROM {self._table} WHERE id = %s AND excluido_em IS NULL", (item_id,), event, audit_sink, missing_detail="Morador não encontrado.")
 
 
 class PostgresFornecedoresRepository(_PostgresCadastroRepository):
@@ -174,14 +174,14 @@ class PostgresFornecedoresRepository(_PostgresCadastroRepository):
 
     def list(self) -> list[Fornecedor]:
         rows = self._query(
-            f"SELECT {self._columns} FROM {self._table} ORDER BY razao_social, id",
+            f"SELECT {self._columns} FROM {self._table} WHERE excluido_em IS NULL ORDER BY razao_social, id",
             fetch="all",
         )
         return [self._entity(row) for row in rows]
 
     def get(self, item_id: str) -> Fornecedor | None:
         return self._entity(self._query(
-            f"SELECT {self._columns} FROM {self._table} WHERE id = %s",
+            f"SELECT {self._columns} FROM {self._table} WHERE id = %s AND excluido_em IS NULL",
             (item_id,), fetch="one",
         ))
 
@@ -197,14 +197,14 @@ class PostgresFornecedoresRepository(_PostgresCadastroRepository):
     def replace(self, item_id: str, item: Fornecedor) -> None:
         changed = self._query(
             f"UPDATE {self._table} SET cnpj = %s, razao_social = %s, "
-            "updated_at = now(), version = version + 1 WHERE id = %s",
+            "updated_at = now(), version = version + 1 WHERE id = %s AND excluido_em IS NULL",
             (item.cnpj, item.razaoSocial, item_id),
         )
         if not changed:
             raise self._missing("Fornecedor não encontrado.")
 
     def delete(self, item_id: str) -> None:
-        changed = self._query(f"DELETE FROM {self._table} WHERE id = %s", (item_id,))
+        changed = self._query(f"DELETE FROM {self._table} WHERE id = %s AND excluido_em IS NULL", (item_id,))
         if not changed:
             raise self._missing("Fornecedor não encontrado.")
 
@@ -216,12 +216,12 @@ class PostgresFornecedoresRepository(_PostgresCadastroRepository):
 
     def replace_audited(self, item_id: str, item: Fornecedor, event: Any, audit_sink: Any) -> None:
         self._execute_audited(
-            f"UPDATE {self._table} SET cnpj = %s, razao_social = %s, updated_at = now(), version = version + 1 WHERE id = %s",
+            f"UPDATE {self._table} SET cnpj = %s, razao_social = %s, updated_at = now(), version = version + 1 WHERE id = %s AND excluido_em IS NULL",
             (item.cnpj, item.razaoSocial, item_id), event, audit_sink, missing_detail="Fornecedor não encontrado.",
         )
 
     def delete_audited(self, item_id: str, event: Any, audit_sink: Any) -> None:
-        self._execute_audited(f"DELETE FROM {self._table} WHERE id = %s", (item_id,), event, audit_sink, missing_detail="Fornecedor não encontrado.")
+        self._execute_audited(f"DELETE FROM {self._table} WHERE id = %s AND excluido_em IS NULL", (item_id,), event, audit_sink, missing_detail="Fornecedor não encontrado.")
 
 
 class PostgresEmpregadosRepository(_PostgresCadastroRepository):
@@ -250,14 +250,14 @@ class PostgresEmpregadosRepository(_PostgresCadastroRepository):
 
     def list(self) -> list[Empregado]:
         rows = self._query(
-            f"SELECT {self._columns} FROM {self._table} ORDER BY nome, id",
+            f"SELECT {self._columns} FROM {self._table} WHERE excluido_em IS NULL ORDER BY nome, id",
             fetch="all",
         )
         return [self._entity(row) for row in rows]
 
     def get(self, item_id: str) -> Empregado | None:
         return self._entity(self._query(
-            f"SELECT {self._columns} FROM {self._table} WHERE id = %s",
+            f"SELECT {self._columns} FROM {self._table} WHERE id = %s AND excluido_em IS NULL",
             (item_id,), fetch="one",
         ))
 
@@ -277,14 +277,14 @@ class PostgresEmpregadosRepository(_PostgresCadastroRepository):
             f"UPDATE {self._table} SET nome = %s, cargo = %s, empresa = %s, "
             "endereco = %s, telefone = %s, contato_emergencia_nome = %s, "
             "contato_emergencia_tel = %s, updated_at = now(), version = version + 1 "
-            "WHERE id = %s",
+            "WHERE id = %s AND excluido_em IS NULL",
             (*self._values(item), item_id),
         )
         if not changed:
             raise self._missing("Empregado não encontrado.")
 
     def delete(self, item_id: str) -> None:
-        changed = self._query(f"DELETE FROM {self._table} WHERE id = %s", (item_id,))
+        changed = self._query(f"DELETE FROM {self._table} WHERE id = %s AND excluido_em IS NULL", (item_id,))
         if not changed:
             raise self._missing("Empregado não encontrado.")
 
@@ -296,12 +296,12 @@ class PostgresEmpregadosRepository(_PostgresCadastroRepository):
 
     def replace_audited(self, item_id: str, item: Empregado, event: Any, audit_sink: Any) -> None:
         self._execute_audited(
-            f"UPDATE {self._table} SET nome = %s, cargo = %s, empresa = %s, endereco = %s, telefone = %s, contato_emergencia_nome = %s, contato_emergencia_tel = %s, updated_at = now(), version = version + 1 WHERE id = %s",
+            f"UPDATE {self._table} SET nome = %s, cargo = %s, empresa = %s, endereco = %s, telefone = %s, contato_emergencia_nome = %s, contato_emergencia_tel = %s, updated_at = now(), version = version + 1 WHERE id = %s AND excluido_em IS NULL",
             (*self._values(item), item_id), event, audit_sink, missing_detail="Empregado não encontrado.",
         )
 
     def delete_audited(self, item_id: str, event: Any, audit_sink: Any) -> None:
-        self._execute_audited(f"DELETE FROM {self._table} WHERE id = %s", (item_id,), event, audit_sink, missing_detail="Empregado não encontrado.")
+        self._execute_audited(f"DELETE FROM {self._table} WHERE id = %s AND excluido_em IS NULL", (item_id,), event, audit_sink, missing_detail="Empregado não encontrado.")
 
 
 class PostgresContasBancariasRepository(_PostgresCadastroRepository):
