@@ -138,6 +138,7 @@ try{
 @media(max-width:540px){.mor-details-dialog #mor-form{grid-template-columns:1fr!important}}
 .record-card-filter{margin:10px 0}.record-card-filter label{display:grid;gap:5px;max-width:340px}
 @media print{.record-card-filter{display:none}}
+@media screen{.record-cards tbody tr:not(:focus-within){content-visibility:auto;contain-intrinsic-block-size:auto 65px}}
 </style>
 </head>
 <body>
@@ -3297,61 +3298,101 @@ if(location.hash&&modules[location.hash.slice(1)])openModule(location.hash.slice
 <script>
 (() => {
  const view=document.getElementById("view");
- const filters=new WeakMap();
+
+ const tables=new WeakMap();
  const existingSearch=new Set(["mor-rows","council-rows","for-rows","est-rows","emp-rows","pc-rows","fin-rows","usr-rows","documentos-rows"]);
  const normalize=value=>value.toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[\u0300-\u036f]/g,"");
- function filterRecords(table){
-  const rows=[...table.tBodies].flatMap(body=>[...body.rows]).filter(row=>!row.querySelector(".empty-state"));
-  const {input,result}=filters.get(table);
+ function filterRecords(state){
+  const {input,result,rows}=state;
   const term=normalize(input.value.trim());
   let visible=0;
-  for(const row of rows){
-   const searchable=[...row.cells].filter(cell=>!cell.hasAttribute("data-record-actions")).map(cell=>cell.textContent).join(" ");
-   row.hidden=Boolean(term)&&!normalize(searchable).includes(term);
-   if(!row.hidden)visible++;
+  for(const [row,searchable] of rows){
+   const hidden=Boolean(term)&&!searchable.includes(term);
+   if(row.hidden!==hidden)row.hidden=hidden;
+   if(!hidden)visible++;
   }
-  const message=term?(visible?visible+" de "+rows.length+" registros":"Nenhum registro corresponde à busca."):"";
+  const message=term?(visible?visible+" de "+rows.size+" registros":"Nenhum registro corresponde à busca."):"";
   if(result.textContent!==message)result.textContent=message;
  }
- function labelRecords(){
-  for(const table of view.querySelectorAll(".record-cards")){
-   const labels=[...table.querySelectorAll("thead th")].map(header=>header.textContent.trim());
-   for(const row of table.rows)row.setAttribute("role","row");
-   for(const group of [table.tHead,...table.tBodies])if(group)group.setAttribute("role","rowgroup");
-   for(const header of table.querySelectorAll("th"))header.setAttribute("role","columnheader");
-   for(const body of table.tBodies){
-    for(const row of body.rows){
-     for(const [index,cell] of [...row.cells].entries()){
-      cell.setAttribute("role","cell");
-      if(cell.colSpan!==1||!labels[index])continue;
-      if(labels[index]==="Ações")cell.dataset.recordActions="";
-      else cell.dataset.recordLabel=labels[index];
-     }
-    }
-   }
+ function labelTable(table){
+  let state=tables.get(table);
+  if(!state){
+   const headers=[...table.querySelectorAll("thead th")];
+   const labels=headers.map(header=>header.textContent.trim());
+   for(const header of headers)header.setAttribute("role","columnheader");
+   for(const row of table.tHead?.rows??[])row.setAttribute("role","row");
+   if(table.tHead)table.tHead.setAttribute("role","rowgroup");
+   state={labels,rows:new Map(),processed:new WeakSet()};
+   tables.set(table,state);
    if(![...table.tBodies].some(body=>existingSearch.has(body.id))){
-    if(!filters.has(table)){
-     const container=document.createElement("div");
-     container.className="field record-card-filter";
-     const label=document.createElement("label");
-     label.textContent="Buscar nestes cartões";
-     const input=document.createElement("input");
-     input.type="search";
-     label.append(input);
-     const result=document.createElement("span");
-     result.className="api-status";
-     result.setAttribute("role","status");
-     container.append(label,result);
-     table.before(container);
-     filters.set(table,{input,result});
-     input.addEventListener("input",()=>filterRecords(table));
-    }
-    filterRecords(table);
+    const container=document.createElement("div");
+    container.className="field record-card-filter";
+    const label=document.createElement("label");
+    label.textContent="Buscar nestes cartões";
+    const input=document.createElement("input");
+    input.type="search";
+    label.append(input);
+    const result=document.createElement("span");
+    result.className="api-status";
+    result.setAttribute("role","status");
+    container.append(label,result);
+    table.before(container);
+    Object.assign(state,{input,result});
+    input.addEventListener("input",()=>{
+     if(state.frame)return;
+     state.frame=requestAnimationFrame(()=>{state.frame=0;filterRecords(state);});
+    });
    }
   }
+  for(const row of state.rows.keys())if(!table.contains(row))state.rows.delete(row);
+  for(const body of table.tBodies){
+   if(!body.hasAttribute("role"))body.setAttribute("role","rowgroup");
+   for(const row of body.rows){
+    if(state.processed.has(row))continue;
+    state.processed.add(row);
+    row.setAttribute("role","row");
+    const searchable=[];
+    for(const [index,cell] of [...row.cells].entries()){
+     cell.setAttribute("role","cell");
+     if(cell.colSpan!==1||!state.labels[index])continue;
+     if(state.labels[index]==="Ações")cell.dataset.recordActions="";
+     else{
+      cell.dataset.recordLabel=state.labels[index];
+      if(state.input)searchable.push(cell.textContent);
+     }
+    }
+    if(state.input&&!row.querySelector(".empty-state"))state.rows.set(row,normalize(searchable.join(" ")));
+   }
+  }
+  if(state.input)filterRecords(state);
  }
- labelRecords();
- new MutationObserver(labelRecords).observe(view,{childList:true,subtree:true});
+ const pending=new Set();
+ let frame=0;
+ function schedule(table){
+  pending.add(table);
+  if(frame)return;
+  frame=requestAnimationFrame(()=>{
+   frame=0;
+   for(const item of pending)if(view.contains(item))labelTable(item);
+   pending.clear();
+  });
+ }
+ for(const table of view.querySelectorAll(".record-cards"))schedule(table);
+ new MutationObserver(records=>{
+  for(const {target,addedNodes} of records){
+   if(target.matches("tbody")) {
+    const table=target.closest(".record-cards");
+    if(table)schedule(table);
+   }
+   for(const node of addedNodes){
+    if(node.nodeType!==1||node.closest(".record-cards")) {
+     if(node.nodeType===1&&node.matches(".record-cards"))schedule(node);
+     continue;
+    }
+    for(const table of node.querySelectorAll(".record-cards"))schedule(table);
+   }
+  }
+ }).observe(view,{childList:true,subtree:true});
 })();
 </script>
 <script>window.BRAVO_SHADOW_CONFIG = Object.freeze({enabled:false,clientId:null,apiBase:window.location.origin});</script>
