@@ -28,9 +28,9 @@ CREATE POLICY bravo_catalog_write_audit ON bravo_shadow.audit_events
 FOR INSERT TO bravo_shadow_auth_preview
 WITH CHECK (
     (
-        (entity_type = 'categoria' AND action IN ('categorias:update', 'categorias:deactivate', 'categorias:reactivate'))
+        (entity_type = 'categoria' AND action IN ('categorias:update', 'categorias:deactivate', 'categorias:reactivate', 'categorias:delete'))
         OR
-        (entity_type = 'motivo_estoque' AND action IN ('motivos_estoque:update', 'motivos_estoque:deactivate', 'motivos_estoque:reactivate'))
+        (entity_type = 'motivo_estoque' AND action IN ('motivos_estoque:update', 'motivos_estoque:deactivate', 'motivos_estoque:reactivate', 'motivos_estoque:delete'))
     )
     AND outcome = 'success'
     AND nullif(btrim(entity_id), '') IS NOT NULL
@@ -38,6 +38,13 @@ WITH CHECK (
     AND nullif(btrim(request_id), '') IS NOT NULL
 );
 
--- DELETE is deliberately not expanded here: the release must separately
--- verify the deployed role and reference protection before enabling deletion.
+-- Delete only inactive catalogs; existing foreign keys still reject referenced rows.
+-- This is defense in depth: the API must also authorize and audit the operation.
+GRANT DELETE ON bravo_shadow.categorias, bravo_shadow.motivos_acerto TO bravo_shadow_auth_preview;
+DROP POLICY IF EXISTS bravo_catalog_delete_inactive ON bravo_shadow.categorias;
+CREATE POLICY bravo_catalog_delete_inactive ON bravo_shadow.categorias
+FOR DELETE TO bravo_shadow_auth_preview USING (inativado_em IS NOT NULL);
+DROP POLICY IF EXISTS bravo_catalog_delete_inactive ON bravo_shadow.motivos_acerto;
+CREATE POLICY bravo_catalog_delete_inactive ON bravo_shadow.motivos_acerto
+FOR DELETE TO bravo_shadow_auth_preview USING (inativado_em IS NOT NULL);
 COMMIT;
