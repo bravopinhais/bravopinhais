@@ -51,7 +51,7 @@ class DocumentosService:
     def has_category_reference(self, category_id: str) -> bool:
         return any(item.categoriaId == category_id for item in self.repository.list())
 
-    def _build_document(self, data: DocumentoInput, item_id: str) -> Documento:
+    def _build_document(self, data: DocumentoInput, item_id: str, *, existing_category_id: str | None = None) -> Documento:
         values = data.model_dump()
         if data.categoriaId:
             if self.category_service is None:
@@ -60,6 +60,8 @@ class DocumentosService:
                     detail="Vínculo de categoria não está configurado.",
                 )
             category = self.category_service.get(data.categoriaId)
+            if category.inativo and category.id != existing_category_id:
+                raise HTTPException(status_code=409, detail="Esta categoria está inativa. Selecione uma categoria ativa.")
             values["pasta"] = category.nome
         return Documento(id=item_id, **values)
 
@@ -108,8 +110,8 @@ class DocumentosService:
         actor: AuthenticatedPrincipal | None = None,
         request_id: str | None = None,
     ) -> Documento:
-        self.get(item_id)
-        item = self._build_document(data, item_id)
+        current = self.get(item_id)
+        item = self._build_document(data, item_id, existing_category_id=current.categoriaId)
         if self.audit_sink is not None:
             method = getattr(self.repository, "replace_audited", None)
             if not callable(method):
@@ -130,7 +132,10 @@ class DocumentosService:
         if data.categoriaId:
             if self.category_service is None:
                 raise HTTPException(status_code=400, detail="Vínculo de categoria não está configurado.")
-            pasta = self.category_service.get(data.categoriaId).nome
+            category = self.category_service.get(data.categoriaId)
+            if category.inativo and self.get(item_id).categoriaId != category.id:
+                raise HTTPException(status_code=409, detail="Esta categoria está inativa. Selecione uma categoria ativa.")
+            pasta = category.nome
         if self.audit_sink is not None:
             method = getattr(self.repository, "update_metadata_audited", None)
             if not callable(method):
