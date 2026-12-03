@@ -3391,10 +3391,10 @@ function catalogRenderRows(tbodyId,items,emptyText){
     finally{toggle.disabled=false;}
    });wrap.append(toggle);
   }
-  if(api&&catalogCan(key,"delete")&&typeof api.delete==="function"){
+  if(item.inativo===true&&api&&catalogCan(key,"delete")&&typeof api.delete==="function"){
    const button=document.createElement("button");button.type="button";button.className="action-btn danger";button.textContent="Excluir";
    button.addEventListener("click",async()=>{
-    if(button.disabled||api!==catalogApiClient||!catalogCan(key,"delete")||!window.confirm(category?"Excluir esta categoria? Categorias vinculadas a documentos não podem ser excluídas.":"Excluir este motivo? Motivos utilizados em movimentações não podem ser excluídos."))return;
+    if(button.disabled||!button.isConnected||moduloAtual!=="categorias"||api!==catalogApiClient||!catalogCan(key,"delete")||!window.confirm(category?"Excluir esta categoria? Categorias vinculadas a documentos não podem ser excluídas.":"Excluir este motivo? Motivos utilizados em movimentações não podem ser excluídos."))return;
     button.disabled=true;
     try{
      await api.delete((category?"/api/v1/categorias/":"/api/v1/motivos-acerto-estoque/")+encodeURIComponent(item.id));
