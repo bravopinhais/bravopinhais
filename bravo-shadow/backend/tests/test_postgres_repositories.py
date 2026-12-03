@@ -68,7 +68,7 @@ def factory_for(connection):
 
 
 def test_plan_account_repository_maps_rows_and_commits():
-    connection = FakeConnection(rows=[("pc_1", "1.1", "Receita", "Receita", 3)])
+    connection = FakeConnection(rows=[("pc_1", "1.1", "Receita", "Receita", 3, False)])
     repository = PostgresPlanoContasRepository(factory_for(connection))
 
     result = repository.get("pc_1")
@@ -224,7 +224,7 @@ def test_finance_update_translates_missing_plan_account_reference():
 
 def test_monetary_forms_repository_crud_uses_legacy_fields():
     connection = FakeConnection(
-        rows=[("fm_1", "Boleto", 2.5)]
+        rows=[("fm_1", "Boleto", 2.5, False)]
     )
     repository = PostgresFormasMonetariasRepository(factory_for(connection))
 
