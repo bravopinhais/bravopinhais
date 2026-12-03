@@ -13,6 +13,7 @@ from app.core.audit import AuditEvent
 from app.core.postgres_connection import create_postgres_connection_factory
 from app.core.storage import StorageConfigurationError, build_storage_services
 from app.modules.auth.router import router as auth_router
+from app.modules.lixeira.router import router as lixeira_router
 from app.modules.dashboard.service import DashboardService
 from app.modules.compras_consumo.service import ComprasConsumoService
 from app.modules.compras_consumo.router import router as compras_consumo_router
@@ -174,6 +175,9 @@ def create_app(
             response.headers["X-Request-ID"] = request_id
         return response
 
+    application.state.lifecycle_connection_factory = (
+        postgres_connection_factory if selected_backend == "postgres" else None
+    )
     application.state.storage_backend = selected_backend
     application.state.services = services
     application.state.compras_consumo_service = ComprasConsumoService(
@@ -196,6 +200,7 @@ def create_app(
     )
 
     application.include_router(auth_router)
+    application.include_router(lixeira_router)
     application.include_router(dashboard_router)
     application.include_router(compras_consumo_router)
     application.include_router(plano_contas_router)
