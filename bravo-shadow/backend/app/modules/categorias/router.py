@@ -29,6 +29,16 @@ def create_category(
     return get_service(request).create(data, actor=principal, request_id=getattr(request.state, "request_id", None))
 
 
+@router.put("/{item_id}", response_model=Categoria)
+def update_category(
+    item_id: str,
+    data: CategoriaInput,
+    request: Request,
+    principal: AuthenticatedPrincipal = Depends(require_capability_dependency("categorias:update")),
+):
+    return get_service(request).update(item_id, data, actor=principal, request_id=getattr(request.state, "request_id", None))
+
+
 @router.delete("/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_category(
     item_id: str,
