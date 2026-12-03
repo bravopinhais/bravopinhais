@@ -39,6 +39,24 @@ def update_category(
     return get_service(request).update(item_id, data, actor=principal, request_id=getattr(request.state, "request_id", None))
 
 
+@router.post("/{item_id}/inativar", response_model=Categoria)
+def inativar_item(
+    item_id: str,
+    request: Request,
+    principal: AuthenticatedPrincipal = Depends(require_capability_dependency("categorias:update")),
+):
+    return get_service(request).set_inactive(item_id, True, actor=principal, request_id=getattr(request.state, "request_id", None))
+
+
+@router.post("/{item_id}/reativar", response_model=Categoria)
+def reativar_item(
+    item_id: str,
+    request: Request,
+    principal: AuthenticatedPrincipal = Depends(require_capability_dependency("categorias:update")),
+):
+    return get_service(request).set_inactive(item_id, False, actor=principal, request_id=getattr(request.state, "request_id", None))
+
+
 @router.delete("/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_category(
     item_id: str,
