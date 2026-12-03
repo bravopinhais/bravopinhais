@@ -20,6 +20,7 @@ class Cadastro(StrEnum):
     ESTOQUE = "estoque"
     CONSELHEIROS = "conselheiros"
     CONTAS_BANCARIAS = "contas_bancarias"
+    FORMAS_MONETARIAS = "formas_monetarias"
 
 
 class Acao(StrEnum):
@@ -51,6 +52,7 @@ _NOMES = {
     Cadastro.ESTOQUE: "item",
     Cadastro.CONSELHEIROS: "nome",
     Cadastro.CONTAS_BANCARIAS: "banco",
+    Cadastro.FORMAS_MONETARIAS: "nome",
 }
 
 

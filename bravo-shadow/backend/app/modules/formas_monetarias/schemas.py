@@ -27,3 +27,4 @@ class FormaMonetariaInput(BaseModel):
 
 class FormaMonetaria(FormaMonetariaInput):
     id: str
+    inativo: bool = False

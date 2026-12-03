@@ -252,7 +252,7 @@ function hasBravoCapability(capability){
  return Boolean(bravoCurrentUser&&Array.isArray(bravoCurrentUser.capabilities)&&bravoCurrentUser.capabilities.includes(capability));
 }
 function canReadBravoModule(moduleId){
- if(moduleId==="lixeira")return ["moradores","fornecedores","empregados","estoque","conselheiros","contas_bancarias"].some(id=>hasBravoCapability(id+":read")&&hasBravoCapability(id+":delete"));
+ if(moduleId==="lixeira")return ["moradores","fornecedores","empregados","estoque","conselheiros","contas_bancarias","formas_monetarias"].some(id=>hasBravoCapability(id+":read")&&hasBravoCapability(id+":delete"));
  const required=MODULE_READ_CAPABILITIES[moduleId];
  return !bravoCurrentUser||!required||required.some(hasBravoCapability);
 }
@@ -350,7 +350,7 @@ function contasBancariasView(){
   <dialog class="panel mor-details-dialog" id="cb-editor" aria-labelledby="cb-title"><h2 id="cb-title">Editar conta</h2>
   <form class="api-form" id="cb-form" style="grid-template-columns:repeat(2,minmax(0,1fr))">
    <div class="field"><label for="cb-bank">Banco / identificação</label><input id="cb-bank" name="banco" maxlength="200" placeholder="Nome do banco ou caixa" required></div>
-   <div class="field"><label for="cb-opening">Saldo informado (R$)</label><input id="cb-opening" name="saldo" type="number" step="0.01" inputmode="decimal" placeholder="0,00" required disabled></div>
+   <div class="field"><label for="cb-opening">Saldo informado (R$)</label><input id="cb-opening" name="saldo" type="number" step="0.01" inputmode="decimal" placeholder="0,00" required></div>
    <div style="grid-column:1/-1;display:flex;justify-content:flex-end"><button class="action-btn" id="cb-cancel" type="button">Cancelar</button><button class="action-btn primary" type="submit">Salvar alterações</button></div>
   </form>
   <p class="api-status" id="cb-editor-status" role="status"></p></dialog>
@@ -2327,25 +2327,52 @@ window.addEventListener("bravo:session-ended",()=>{
 });
 
 let formasMonetariasApiClient=null,formasMonetariasRequestSequence=0,formasMonetariasRequestController=null,formasMonetariasItems=[];
+function formasMonetariasStatus(message,kind=""){
+ const status=document.getElementById("fm-status");
+ if(status){status.textContent=message;status.className="api-status"+(kind?" "+kind:"");}
+}
 function renderFormasMonetariasRows(){
- const tbody=document.getElementById("formas-rows");if(!tbody)return;tbody.replaceChildren();
- if(!formasMonetariasItems.length){const row=document.createElement("tr"),cell=document.createElement("td");cell.colSpan=3;cell.className="empty-state";cell.textContent="Nenhuma forma monetária cadastrada.";row.append(cell);tbody.append(row);return;}
- for(const item of formasMonetariasItems){const row=document.createElement("tr");for(const value of [item.nome,Number(item.multaPct).toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2})+"%","Somente leitura"]){const cell=document.createElement("td");cell.textContent=value;row.append(cell);}tbody.append(row);}
+ const tbody=document.getElementById("formas-rows");if(!tbody)return;
+ tbody.replaceChildren();
+ if(!formasMonetariasItems.length){const row=document.createElement("tr"),cell=document.createElement("td");cell.colSpan=4;cell.className="empty-state";cell.textContent="Nenhuma forma monetária cadastrada.";row.append(cell);tbody.append(row);return;}
+ for(const item of formasMonetariasItems){
+  const row=document.createElement("tr");
+  for(const value of [item.nome,Number(item.multaPct).toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2})+"%",item.inativo?"Inativo":"Ativo"]){
+   const cell=document.createElement("td");cell.textContent=value;row.append(cell);
+  }
+  const cell=document.createElement("td"),wrap=document.createElement("div");wrap.className="row-actions";
+  if(hasBravoCapability("formas_monetarias:update")){
+   const edit=document.createElement("button");edit.type="button";edit.className="action-btn";edit.textContent="Editar";
+   edit.addEventListener("click",()=>{
+    const dialog=document.getElementById("fm-editor"),form=document.getElementById("fm-form");
+    if(dialog.open)return;
+    form.dataset.id=item.id;
+    form.elements.nome.value=item.nome;form.elements.multaPct.value=item.multaPct;
+    document.getElementById("fm-editor-status").textContent="";
+    dialog.showModal();
+   });
+   wrap.append(edit);
+  }
+  appendInactivationAction(wrap,"formas_monetarias",item,formasMonetariasApiClient,loadFormasMonetarias);
+  appendTrashAction(wrap,"formas_monetarias",item,formasMonetariasApiClient,loadFormasMonetarias,formasMonetariasStatus);
+  if(!wrap.children.length)cell.textContent="Somente leitura";
+  cell.append(wrap);row.append(cell);tbody.append(row);
+ }
 }
 async function loadFormasMonetarias(api){
- const status=document.getElementById("formas-status");if(!status||!api||typeof api.get!=="function")return;
+ const status=document.getElementById("fm-status");if(!status||!api||typeof api.get!=="function")return;
  const sequence=++formasMonetariasRequestSequence;formasMonetariasRequestController?.abort();formasMonetariasRequestController=new AbortController();
- status.textContent="Consultando formas monetárias com a permissão formas_monetarias:read…";status.className="api-status";
+ status.textContent="Consultando formas monetárias…";status.className="api-status";
  try{
   const data=await api.get("/api/v1/formas-monetarias",{signal:formasMonetariasRequestController.signal});
   if(sequence!==formasMonetariasRequestSequence||moduloAtual!=="formas_monetarias")return;
-  if(!Array.isArray(data)||data.some(item=>!item||typeof item.id!=="string"||typeof item.nome!=="string"||item.nome.trim()===""||!Number.isFinite(Number(item.multaPct))||Number(item.multaPct)<0||Number(item.multaPct)>100))throw new Error("A API retornou uma lista de formas monetárias inválida.");
+  if(!Array.isArray(data)||data.some(item=>!item||typeof item.id!=="string"||typeof item.nome!=="string"||item.nome.trim()===""||item.multaPct===null||item.multaPct===undefined||!Number.isFinite(Number(item.multaPct))||Number(item.multaPct)<0||Number(item.multaPct)>100))throw new Error("A API retornou uma lista de formas monetárias inválida.");
   formasMonetariasItems=data;renderFormasMonetariasRows();
-  status.textContent=data.length+" forma(s) monetária(s) carregada(s) · somente leitura";status.className="api-status ok";
+  status.textContent=data.length+" forma(s) monetária(s) carregada(s).";status.className="api-status ok";return true;
  }catch(error){
   if(error?.name==="AbortError"||sequence!==formasMonetariasRequestSequence)return;
   formasMonetariasItems=[];renderFormasMonetariasRows();
-  status.textContent=error?.status===403?"A conta autenticada não possui a capacidade formas_monetarias:read.":error?.status===401?"Sessão não autorizada ou expirada. Entre novamente.":(error?.message||"Não foi possível consultar as formas monetárias.");
+  status.textContent=error?.status===403?"Seu perfil não tem permissão para consultar as formas monetárias.":error?.status===401?"Sessão não autorizada ou expirada. Entre novamente.":(error?.message||"Não foi possível consultar as formas monetárias.");
   status.className="api-status err";
  }
 }
@@ -2354,27 +2381,42 @@ window.addEventListener("bravo:session-ended",()=>{formasMonetariasApiClient=nul
 function formasView(){
  const view=document.getElementById("view");
  view.innerHTML=`<section class="panel">
-  <div class="api-toolbar"><div><strong style="font-size:13px">Cadastro de formas monetárias</strong><div class="api-status" id="formas-status" role="status" aria-live="polite">Aguardando acesso</div></div><span class="tag">Operações bloqueadas</span></div>
-  <div class="notice" style="margin:16px 0 18px"><div class="notice-icon">◉</div><div><strong>Cadastro financeiro de apoio</strong><p>Cadastre o nome da forma de pagamento e o percentual de multa.</p></div></div>
-  <div class="section-head"><h2>Dados da forma monetária</h2><span>Contrato atual</span></div>
-  <form class="api-form" id="forma-form" aria-describedby="forma-hint">
-   <div class="field"><label for="forma-nome">Nome da forma monetária</label><input id="forma-nome" name="nome" required maxlength="120" placeholder="Ex.: Dinheiro, PIX, Cartão" disabled></div>
-   <div class="field"><label for="forma-multa">Multa (%)</label><input id="forma-multa" name="multaPct" type="number" min="0" max="100" step="0.01" value="2" required disabled></div>
-   <button class="action-btn primary" type="button" disabled>Cadastrar</button>
+  <div class="api-toolbar"><div><strong style="font-size:13px">Formas Monetárias</strong><div class="api-status" id="fm-status" role="status" aria-live="polite">Aguardando acesso</div></div><span class="tag">Cadastro de formas monetárias</span></div>
+  <div class="notice" style="margin:14px 0 18px"><div class="notice-icon">▣</div><div><strong>Formas de pagamento</strong><p>Consulte os nomes e percentuais de multa cadastrados.</p></div></div>
+  <dialog class="panel mor-details-dialog" id="fm-editor" aria-labelledby="fm-title"><h2 id="fm-title">Editar forma monetária</h2>
+  <form class="api-form" id="fm-form" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+   <div class="field"><label for="fm-bank">Forma monetária</label><input id="fm-bank" name="nome" maxlength="200" placeholder="Nome da forma monetária" required></div>
+   <div class="field"><label for="fm-opening">Multa (%)</label><input id="fm-opening" name="multaPct" type="number" min="0" max="100" step="0.01" inputmode="decimal" placeholder="0,00" required></div>
+   <div style="grid-column:1/-1;display:flex;justify-content:flex-end"><button class="action-btn" id="fm-cancel" type="button">Cancelar</button><button class="action-btn primary" type="submit">Salvar alterações</button></div>
   </form>
-  <p class="form-hint" id="forma-hint">A consulta utiliza a sessão Google validada e a capacidade formas_monetarias:read. Cadastro, edição e exclusão permanecem bloqueados nesta etapa.</p>
-  <div class="data-table-wrap"><table class="data-table record-cards" role="table"><caption>Formas monetárias cadastradas</caption><thead><tr><th scope="col">Forma monetária</th><th scope="col">Multa (%)</th><th scope="col">Ações</th></tr></thead><tbody id="formas-rows"><tr><td colspan="3" class="empty-state">Aguardando consulta autenticada. Nenhum registro será presumido.</td></tr></tbody></table></div>
+  <p class="api-status" id="fm-editor-status" role="status"></p></dialog>
  </section>
  <section class="panel" style="margin-top:16px">
-  <div class="section-head" style="margin-top:0"><h2>Integração e regras pendentes</h2><span>Antes de liberar operações</span></div>
-  <ul style="margin:0;padding-left:18px;color:var(--soft);font-size:12px;line-height:1.9">
-   
-   
-   <li>Definir política de exclusão quando uma forma já estiver vinculada a cobranças ou lançamentos.</li>
-   <li>Adicionar auditoria de criação, edição e exclusão, sem gravar o evento fora da transação da alteração.</li>
-   <li>Confirmar se a multa percentual é usada no cálculo de encargos e em quais tipos de título.</li>
-  </ul>
- </section>`;
+  <div class="api-toolbar"><div><strong style="font-size:13px">Formas monetárias cadastradas</strong><div class="api-status">Percentuais cadastrados</div></div><span class="tag">Resumo cadastral</span></div>
+  <div class="data-table-wrap"><table class="data-table record-cards" role="table"><caption>Formas monetárias cadastradas</caption><thead><tr><th scope="col">Forma monetária</th><th scope="col">Multa (%)</th><th scope="col">Situação</th><th scope="col">Ações</th></tr></thead><tbody id="formas-rows"><tr><td colspan="4" class="empty-state">Aguardando consulta autorizada. Nenhuma conta fictícia é exibida.</td></tr></tbody></table></div>
+ </section>
+ `;
+ const dialog=document.getElementById("fm-editor");
+ const form=document.getElementById("fm-form");
+ const submit=form.querySelector('[type="submit"]');
+ const cancel=document.getElementById("fm-cancel");
+ cancel.addEventListener("click",()=>dialog.close());
+ dialog.addEventListener("cancel",event=>{if(submit.disabled)event.preventDefault();});
+ form.addEventListener("submit",async event=>{
+  event.preventDefault();
+  const api=formasMonetariasApiClient;
+  if(!api||!hasBravoCapability("formas_monetarias:update")||submit.disabled||!form.dataset.id)return;
+  const status=document.getElementById("fm-editor-status");
+  submit.disabled=true;cancel.disabled=true;status.textContent="Salvando…";
+  try{
+   await api.put("/api/v1/formas-monetarias/"+encodeURIComponent(form.dataset.id),
+     {nome:form.elements.nome.value.trim(),multaPct:Number(form.elements.multaPct.value)});
+   if(dialog.isConnected&&api===formasMonetariasApiClient){
+    dialog.close();await loadFormasMonetarias(api);
+   }
+  }catch(error){if(dialog.isConnected)status.textContent=error?.message||"Não foi possível salvar a forma monetária.";}
+  finally{submit.disabled=false;cancel.disabled=false;}
+ });
  if(formasMonetariasApiClient)void loadFormasMonetarias(formasMonetariasApiClient);
 }
 let usuariosApiClient=null,usuariosItems=[],usuariosSequence=0,usuariosController=null,usuarioEditingId=null,usuariosSaving=false;
@@ -3343,7 +3385,7 @@ function appendTrashAction(wrap,cadastro,item,api,refresh,report){
  wrap.append(button,feedback);
 }
 
-const trashCatalogs=[["moradores","Moradores"],["fornecedores","Fornecedores"],["empregados","Empregados"],["estoque","Estoque"],["conselheiros","Conselheiros"],["contas_bancarias","Contas Bancárias / Caixa"]];
+const trashCatalogs=[["moradores","Moradores"],["fornecedores","Fornecedores"],["empregados","Empregados"],["estoque","Estoque"],["conselheiros","Conselheiros"],["contas_bancarias","Contas Bancárias / Caixa"],["formas_monetarias","Formas Monetárias"]];
 let trashApi=null;
 window.addEventListener("bravo:session-ready",event=>{
  trashApi=event.detail?.api??null;

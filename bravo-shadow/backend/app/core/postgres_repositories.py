@@ -456,18 +456,18 @@ class PostgresFormasMonetariasRepository(_PostgresRepository):
     def _entity(row):
         from app.modules.formas_monetarias.schemas import FormaMonetaria
 
-        return FormaMonetaria(id=row[0], nome=row[1], multaPct=float(row[2])) if row else None
+        return FormaMonetaria(id=row[0], nome=row[1], multaPct=float(row[2]), inativo=row[3]) if row else None
 
     def list(self):
         rows = self._query(
-            f"SELECT {self._columns} FROM {self._table} ORDER BY created_at, id",
+            f"SELECT {self._columns}, inativado_em IS NOT NULL FROM {self._table} WHERE excluido_em IS NULL ORDER BY created_at, id",
             fetch="all",
         )
         return [self._entity(row) for row in rows]
 
     def get(self, item_id: str):
         return self._entity(self._query(
-            f"SELECT {self._columns} FROM {self._table} WHERE id = %s",
+            f"SELECT {self._columns}, inativado_em IS NOT NULL FROM {self._table} WHERE id = %s AND excluido_em IS NULL",
             (item_id,), fetch="one",
         ))
 
@@ -483,7 +483,7 @@ class PostgresFormasMonetariasRepository(_PostgresRepository):
     def replace(self, item_id: str, item) -> None:
         changed = self._query(
             f"UPDATE {self._table} SET nome = %s, multa_pct = %s, "
-            "updated_at = now(), version = version + 1 WHERE id = %s",
+            "updated_at = now(), version = version + 1 WHERE id = %s AND excluido_em IS NULL",
             (item.nome, item.multaPct, item_id),
         )
         if not changed:
@@ -492,7 +492,7 @@ class PostgresFormasMonetariasRepository(_PostgresRepository):
 
     def delete(self, item_id: str) -> None:
         changed = self._query(
-            f"DELETE FROM {self._table} WHERE id = %s",
+            f"DELETE FROM {self._table} WHERE id = %s AND excluido_em IS NULL",
             (item_id,),
         )
         if not changed:
@@ -531,7 +531,7 @@ class PostgresFormasMonetariasRepository(_PostgresRepository):
             try:
                 cursor.execute(
                     f"UPDATE {self._table} SET nome = %s, multa_pct = %s, updated_at = now(), "
-                    "version = version + 1 WHERE id = %s",
+                    "version = version + 1 WHERE id = %s AND excluido_em IS NULL",
                     (item.nome, item.multaPct, item_id),
                 )
                 if cursor.rowcount != 1:
@@ -548,7 +548,7 @@ class PostgresFormasMonetariasRepository(_PostgresRepository):
                 raise RuntimeError("Conexão PostgreSQL indisponível.")
             cursor = connection.cursor()
             try:
-                cursor.execute(f"DELETE FROM {self._table} WHERE id = %s", (item_id,))
+                cursor.execute(f"DELETE FROM {self._table} WHERE id = %s AND excluido_em IS NULL", (item_id,))
                 if cursor.rowcount != 1:
                     raise HTTPException(status_code=404, detail="Forma monetária não encontrada.")
                 append(connection, event)
