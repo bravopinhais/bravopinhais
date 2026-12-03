@@ -883,3 +883,62 @@ def test_hosted_document_permissions_private_access_and_atomic_writes(postgres_i
                 "SELECT has_table_privilege('bravo_shadow_auth_preview', 'bravo_shadow.documentos', %s)",
                 (privilege,),
             ).fetchone()[0]
+
+
+def test_vistorias_modelos_preserve_stock(postgres_inventory_database):
+    url = postgres_inventory_database
+    sql = Path(__file__).resolve().parents[1] / "app/modules/estoque/vistorias.sql"
+    with psycopg.connect(url, autocommit=True) as conn:
+        conn.execute(sql.read_text(encoding="utf-8"), prepare=False)
+    app = create_app(storage_backend="postgres", postgres_connection_factory=lambda: psycopg.connect(url))
+    principal = AuthenticatedPrincipal("synthetic-vistoria", "test@example.invalid", "Admin", "Ativo")
+    async def identity():
+        return principal
+    client = TestClient(app)
+    assert client.get("/api/v1/estoque/vistorias").status_code == 401
+    assert client.get("/api/v1/estoque/modelos-vistoria").status_code == 401
+    app.dependency_overrides[get_current_principal] = identity
+    product = client.post("/api/v1/estoque", json={"item": "Cadeira teste", "setor": "Salão", "quantidade": 12})
+    assert product.status_code == 201, product.text
+    product_id = product.json()["id"]
+    base = "/api/v1/estoque"
+    model_id = str(uuid4())
+    model = {"nome": "Entrega salão", "setor": "Salão", "tipo": "Entrega antes do uso", "produtos": [product_id], "ativo": True}
+    wrong = client.post(base + "/modelos-vistoria", json={**model, "id": str(uuid4()), "setor": "Outro"})
+    assert wrong.status_code == 422, wrong.text
+    created = client.post(base + "/modelos-vistoria", json={**model, "id": model_id})
+    assert created.status_code == 201, created.text
+    listed = client.get(base + "/modelos-vistoria")
+    assert listed.status_code == 200, listed.text
+    assert listed.json()[0]["produtos"] == [product_id]
+    visit_id = str(uuid4())
+    visit = {"id": visit_id, "setor": "Salão", "data_vistoria": "2026-12-03", "tipo": model["tipo"],
+             "itens": [{"produto_id": product_id, "quantidade_conferida": "10", "situacao": "Faltando"}]}
+    duplicate = client.post(base + "/vistorias", json={**visit, "itens": visit["itens"] * 2})
+    assert duplicate.status_code == 422, duplicate.text
+    saved = client.post(base + "/vistorias", json=visit)
+    assert saved.status_code == 201, saved.text
+    assert client.post(base + "/vistorias", json=visit).status_code == 409
+    edited = client.put(base + "/modelos-vistoria/" + model_id, json={**model, "nome": "Entrega revisada"})
+    assert edited.status_code == 200, edited.text
+    disabled = client.post(base + "/modelos-vistoria/" + model_id + "/inativar")
+    assert disabled.status_code == 200, disabled.text
+    assert client.get(base + "/modelos-vistoria").json() == []
+    assert client.get(base + "/modelos-vistoria?incluir_inativos=true").json()[0]["ativo"] is False
+    history = client.get(base + "/vistorias")
+    assert history.status_code == 200, history.text
+    row = history.json()[0]
+    assert row["id"] == visit_id
+    assert row["criado_por"] == principal.subject
+    assert Decimal(row["itens"][0]["quantidade_esperada"]) == 12
+    assert Decimal(row["itens"][0]["quantidade_conferida"]) == 10
+    assert row["itens"][0]["situacao"] == "Faltando"
+    assert "senhaCadeado" not in row["itens"][0]
+    with psycopg.connect(url) as conn:
+        assert conn.execute("SELECT quantidade FROM bravo_shadow.estoque WHERE id=%s", (product_id,)).fetchone()[0] == 12
+        assert conn.execute("SELECT count(*) FROM bravo_shadow.vistorias_estoque").fetchone()[0] == 1
+        for table in ("vistorias_estoque", "modelos_vistoria_estoque"):
+            for role in ("anon", "authenticated", "service_role"):
+                assert not conn.execute("SELECT has_table_privilege(%s, %s, 'SELECT')", (role, "bravo_shadow." + table)).fetchone()[0]
+        actions = {r[0] for r in conn.execute("SELECT action FROM bravo_shadow.audit_events WHERE entity_id IN (%s,%s)", (visit_id, model_id)).fetchall()}
+        assert {"estoque:vistoria_create", "estoque:modelo_create", "estoque:modelo_update", "estoque:modelo_deactivate"} <= actions
