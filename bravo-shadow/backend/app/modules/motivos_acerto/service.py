@@ -61,8 +61,8 @@ class MotivosAcertoService:
         return item
 
     def update(self, item_id: str, data: MotivoAcertoInput, *, actor: AuthenticatedPrincipal | None = None, request_id: str | None = None) -> MotivoAcerto:
-        self.get(item_id)
-        item = MotivoAcerto(id=item_id, nome=data.nome)
+        current = self.get(item_id)
+        item = current.model_copy(update={"nome": data.nome})
         if self.audit_sink is not None:
             method = getattr(self.repository, "replace_audited", None)
             if not callable(method):
@@ -73,6 +73,23 @@ class MotivosAcertoService:
                 raise HTTPException(status_code=503, detail="Auditoria persistente não configurada.")
             self.repository.replace(item_id, item)
         return item
+
+    def set_inactive(self, item_id: str, inactive: bool, *, actor: AuthenticatedPrincipal | None = None, request_id: str | None = None) -> MotivoAcerto:
+        current = self.get(item_id)
+        action = "motivos_estoque:deactivate" if inactive else "motivos_estoque:reactivate"
+        if self.audit_sink is not None:
+            method = getattr(self.repository, "set_inactive_audited", None)
+            if not callable(method):
+                raise HTTPException(status_code=503, detail="Auditoria transacional indisponível.")
+            method(item_id, inactive, self._audit(actor, action, item_id, request_id), self.audit_sink)
+            return self.get(item_id)
+        if type(self.repository) is not InMemoryCollectionRepository:
+            raise HTTPException(status_code=503, detail="Auditoria persistente não configurada.")
+        with self.repository._lock:
+            current = self.get(item_id)
+            item = current.model_copy(update={"inativo": inactive})
+            self.repository.replace(item_id, item)
+            return item
 
     def delete(self, item_id: str, *, actor: AuthenticatedPrincipal | None = None, request_id: str | None = None) -> None:
         self.get(item_id)
