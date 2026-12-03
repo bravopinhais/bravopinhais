@@ -60,6 +60,20 @@ class CategoriasService:
             self.repository.add(item.id, item)
         return item
 
+    def update(self, item_id: str, data: CategoriaInput, *, actor: AuthenticatedPrincipal | None = None, request_id: str | None = None) -> Categoria:
+        self.get(item_id)
+        item = Categoria(id=item_id, nome=data.nome)
+        if self.audit_sink is not None:
+            method = getattr(self.repository, "replace_audited", None)
+            if not callable(method):
+                raise HTTPException(status_code=503, detail="Auditoria transacional indisponível.")
+            method(item_id, item, self._audit(actor, "categorias:update", item_id, request_id), self.audit_sink)
+        else:
+            if hasattr(self.repository, "replace_audited"):
+                raise HTTPException(status_code=503, detail="Auditoria persistente não configurada.")
+            self.repository.replace(item_id, item)
+        return item
+
     def delete(self, item_id: str, *, actor: AuthenticatedPrincipal | None = None, request_id: str | None = None) -> None:
         self.get(item_id)
         if self._has_document_references(item_id):
