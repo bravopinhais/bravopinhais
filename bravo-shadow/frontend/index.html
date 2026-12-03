@@ -209,6 +209,12 @@ try{
  .sidebar[data-mobile-menu="open"] .nav{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:5px;max-height:45vh;max-height:45dvh;overflow:auto;overscroll-behavior:contain}
  .sidebar[data-mobile-menu="open"] .nav button{white-space:normal;overflow-wrap:anywhere}
 }
+@media screen{
+ .table-wrap{max-inline-size:100%;overflow-x:auto;overscroll-behavior-x:contain}
+ .table-wrap:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+ .table-wrap table{width:100%}
+ .table-wrap :is(th,td){overflow-wrap:anywhere}
+}
 </style>
 </head>
 <body>
@@ -3167,9 +3173,9 @@ function relatoriosView(){
   <div class="section-head"><h2>Resumo de todos os títulos</h2><span id="dre-updated">Aguardando consulta</span></div>
   <div class="metric-grid"><article class="metric"><span>Valores a receber</span><strong id="dre-revenue-total">—</strong><small id="dre-revenue-count">Aguardando consulta</small></article><article class="metric"><span>Valores a pagar</span><strong id="dre-expense-total">—</strong><small id="dre-expense-count">Aguardando consulta</small></article><article class="metric"><span>Diferença entre títulos</span><strong id="dre-result-total">—</strong><small>Receber menos pagar · não é saldo bancário</small></article></div>
   <div class="section-head" style="margin-top:24px"><h2>Receitas por conta</h2><span>Classificação pelo título</span></div>
-  <div class="table-wrap"><table><thead><tr><th>Código</th><th>Conta</th><th>Tipo cadastrado</th><th>Valor</th><th>Participação</th></tr></thead><tbody id="dre-revenue-rows"><tr><td colspan="5" class="empty-state">Aguardando dados financeiros autorizados.</td></tr></tbody></table></div>
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Contas a receber"><table><thead><tr><th>Código</th><th>Conta</th><th>Tipo cadastrado</th><th>Valor</th><th>Participação</th></tr></thead><tbody id="dre-revenue-rows"><tr><td colspan="5" class="empty-state">Aguardando dados financeiros autorizados.</td></tr></tbody></table></div>
   <div class="section-head" style="margin-top:24px"><h2>Despesas por conta</h2><span>Classificação pelo título</span></div>
-  <div class="table-wrap"><table><thead><tr><th>Código</th><th>Conta</th><th>Tipo cadastrado</th><th>Valor</th><th>Participação</th></tr></thead><tbody id="dre-expense-rows"><tr><td colspan="5" class="empty-state">Aguardando dados financeiros autorizados.</td></tr></tbody></table></div>
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Contas a pagar"><table><thead><tr><th>Código</th><th>Conta</th><th>Tipo cadastrado</th><th>Valor</th><th>Participação</th></tr></thead><tbody id="dre-expense-rows"><tr><td colspan="5" class="empty-state">Aguardando dados financeiros autorizados.</td></tr></tbody></table></div>
   <div class="notice" style="margin-top:16px"><div class="notice-icon">ⓘ</div><div><strong>Critério e limites do relatório</strong><p id="dre-criteria">Aguardando consulta autorizada.</p><p id="dre-unlinked">Títulos sem conta serão mantidos nos totais gerais e informados separadamente.</p><p>O contrato financeiro atual não contém datas de competência, vencimento, liquidação ou cancelamento. Por isso, filtros por período, realizado versus previsto, inadimplência e conciliação bancária não estão disponíveis nesta versão.</p></div></div>
  </section>`;
 }
