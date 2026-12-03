@@ -28,20 +28,30 @@ def test_all_council_routes_require_authentication():
 
 
 
-def test_council_read_is_available_to_both_and_mutations_are_admin_only():
+def test_council_operator_can_edit_and_delete_existing_records_but_cannot_create():
     admin = build_client("Admin")
     operator = build_client("Operador")
-    assert admin.get("/api/v1/conselheiros").status_code == 200
-    assert operator.get("/api/v1/conselheiros").status_code == 200
+    # Share the same application storage; switch identity for each request group.
+    app = admin.app
+    admin_identity = app.dependency_overrides[get_current_principal]
+    operator_identity = operator.app.dependency_overrides[get_current_principal]
     payload = {"nome": "Pessoa", "cargo": "Síndico"}
+    assert admin.get("/api/v1/conselheiros").status_code == 200
     created = admin.post("/api/v1/conselheiros", json=payload)
     assert created.status_code == 201
     item_id = created.json()["id"]
-    assert operator.post("/api/v1/conselheiros", json=payload).status_code == 403
-    assert admin.put(f"/api/v1/conselheiros/{item_id}", json=payload).status_code == 200
-    assert operator.put(f"/api/v1/conselheiros/{item_id}", json=payload).status_code == 403
-    assert admin.delete(f"/api/v1/conselheiros/{item_id}").status_code == 204
-    assert operator.delete(f"/api/v1/conselheiros/{item_id}").status_code == 403
+    app.dependency_overrides[get_current_principal] = operator_identity
+    try:
+        assert admin.get("/api/v1/conselheiros").status_code == 200
+        assert admin.post("/api/v1/conselheiros", json=payload).status_code == 403
+        changed = admin.put(f"/api/v1/conselheiros/{item_id}", json={**payload, "nome": "Pessoa revisada"})
+        assert changed.status_code == 200
+        assert changed.json()["nome"] == "Pessoa revisada"
+        assert admin.delete(f"/api/v1/conselheiros/{item_id}").status_code == 204
+        assert admin.get("/api/v1/conselheiros").json() == []
+    finally:
+        app.dependency_overrides[get_current_principal] = admin_identity
+
 import pytest
 from fastapi import HTTPException
 from app.core.repositories import InMemoryCollectionRepository
