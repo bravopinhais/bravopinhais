@@ -61,14 +61,25 @@ _NOMES = {
 }
 
 
+def _require_trash_read(cadastro: Cadastro, principal: AuthenticatedPrincipal = Depends(get_current_principal)):
+    require_capability(principal, f"{cadastro}:read")
+    require_capability(principal, f"{cadastro}:delete")
+    return principal
+
+
+def _require_trash_change(cadastro: Cadastro, acao: Acao, principal: AuthenticatedPrincipal = Depends(get_current_principal)):
+    require_capability(principal, f"{cadastro}:read")
+    capability = "delete" if acao in (Acao.EXCLUIR, Acao.RESTAURAR) else "update"
+    require_capability(principal, f"{cadastro}:{capability}")
+    return principal
+
+
 @router.get("/{cadastro}", response_model=list[RegistroExcluido])
 def list_trash(
     cadastro: Cadastro,
     request: Request,
-    principal: AuthenticatedPrincipal = Depends(get_current_principal),
+    principal: AuthenticatedPrincipal = Depends(_require_trash_read),
 ):
-    require_capability(principal, f"{cadastro}:read")
-    require_capability(principal, f"{cadastro}:delete")
     connection_factory, audit = _storage(request)
     with PostgresUnitOfWork(connection_factory) as uow:
         with uow.connection.cursor() as cursor:
@@ -95,11 +106,8 @@ def change_registration_state(
     item_id: str,
     acao: Acao,
     request: Request,
-    principal: AuthenticatedPrincipal = Depends(get_current_principal),
+    principal: AuthenticatedPrincipal = Depends(_require_trash_change),
 ):
-    require_capability(principal, f"{cadastro}:read")
-    capability = "delete" if acao in (Acao.EXCLUIR, Acao.RESTAURAR) else "update"
-    require_capability(principal, f"{cadastro}:{capability}")
     connection_factory, audit = _storage(request)
     actor = principal.subject.strip()
 
