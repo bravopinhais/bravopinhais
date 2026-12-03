@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 
-from app.core.authorization import AuthenticatedPrincipal, require_capability_dependency
+from app.core.authorization import CAPABILITIES, AuthenticatedPrincipal, capabilities_for, require_capability_dependency
 from app.core.read_audit import audit_read
 from .schemas import Usuario, UsuarioCadastroInput, UsuarioDadosCadastraisUpdateInput
 from .service import UsuariosService
@@ -31,6 +31,19 @@ def get_user(
     service = get_service(request)
     audit_read(request, service, _principal, "usuarios:read", "usuario", item_id)
     return service.get(item_id)
+
+
+@router.get("/{item_id}/permissoes")
+def get_user_permissions(
+    request: Request,
+    item_id: str,
+    principal: AuthenticatedPrincipal = Depends(require_capability_dependency("usuarios:read")),
+) -> dict[str, object]:
+    service = get_service(request)
+    user = service.get(item_id)
+    target = AuthenticatedPrincipal(user.id, user.email, user.perfil, user.status)
+    audit_read(request, service, principal, "usuarios:permissoes:read", "usuario", item_id)
+    return {"catalogo": sorted(CAPABILITIES), "efetivas": list(capabilities_for(target))}
 
 
 @router.post("", response_model=Usuario, status_code=status.HTTP_201_CREATED)

@@ -1229,7 +1229,7 @@ window.addEventListener("bravo:session-ended",()=>{
  empregadosApiClient=null;empregadosItems=[];empregadosRequestSequence++;empregadosRequestController?.abort();empregadosRequestController=null;empregadoEditingId=null;
  if(moduloAtual==="empregados")empregadosView();
 });
-let moradoresApiClient=null,moradoresItems=[],moradoresRequestSequence=0,moradoresRequestController=null,moradoresDetailSequence=0,moradorEditingId=null,moradoresSaving=false,moradoresLoaded=false,moradoresImportBusy=false,moradoresDeleteEnabled=false;
+let moradoresApiClient=null,moradoresItems=[],moradoresRequestSequence=0,moradoresRequestController=null,moradoresDetailSequence=0,moradorEditingId=null,moradorReadOnly=false,moradoresSaving=false,moradoresLoaded=false,moradoresImportBusy=false,moradoresDeleteEnabled=false;
 function moradoresCan(action){return hasBravoCapability("moradores:"+action);}
 function moradoresSetStatus(message,kind=""){const node=document.getElementById("mor-status");if(node){node.textContent=message;node.className="api-status"+(kind?" "+kind:"");}}
 function moradoresParseImport(text){
@@ -1316,11 +1316,11 @@ async function moradoresPreviewFile(){
 }
 function moradoresApplyPermissions(){
  const form=document.getElementById("mor-form");if(!form)return;
- const allowed=!moradoresSaving&&(moradorEditingId?moradoresCan("update"):moradoresCan("create"));
+ const allowed=!moradorReadOnly&&!moradoresSaving&&(moradorEditingId?moradoresCan("update"):moradoresCan("create"));
  const newButton=document.getElementById("mor-new");if(newButton)newButton.disabled=moradoresSaving||!moradoresApiClient||!moradoresCan("create");
- const cancel=document.getElementById("mor-cancel");if(cancel)cancel.disabled=moradoresSaving;
+ const cancel=document.getElementById("mor-cancel");if(cancel){cancel.disabled=moradoresSaving;cancel.textContent=moradorReadOnly?"Fechar":"Cancelar";}
  form.querySelectorAll("input,select").forEach(input=>input.disabled=!allowed);
- const save=form.querySelector('button[type="submit"]');if(save){save.disabled=!allowed;save.textContent=moradorEditingId?"Salvar alterações":"Salvar morador";}
+ const save=form.querySelector('button[type="submit"]');if(save){save.hidden=moradorReadOnly;save.disabled=!allowed;save.textContent=moradorEditingId?"Salvar alterações":"Salvar morador";}
  const block=document.getElementById("mor-filter-block"),search=document.getElementById("mor-filter-search"),filter=document.getElementById("mor-filter-submit");
  if(block)block.disabled=!moradoresCan("read");if(search)search.disabled=!moradoresCan("read");if(filter)filter.disabled=!moradoresCan("read");
  const condition=document.getElementById("mor-filter-condition");if(condition)condition.disabled=!moradoresCan("read");
@@ -1394,7 +1394,11 @@ function moradoresRenderRows(){
   const row=document.createElement("tr");
   for(const value of [item.bloco,item.apartamento,item.nome,item.condicao||"Não informada"]){const cell=document.createElement("td");cell.textContent=value;row.append(cell);}
   const actions=document.createElement("td"),wrap=document.createElement("div");wrap.className="row-actions";
-  if(moradoresCan("update")){const edit=document.createElement("button");edit.type="button";edit.className="action-btn";edit.textContent="Ver / editar";edit.addEventListener("click",()=>void moradoresStartEdit(item.id));wrap.append(edit);}
+  if(moradoresCan("read")){
+   const view=document.createElement("button");view.type="button";view.className="action-btn";view.textContent="Visualizar";
+   view.addEventListener("click",()=>void moradoresOpenDetail(item.id,true));wrap.append(view);
+  }
+  if(moradoresCan("update")){const edit=document.createElement("button");edit.type="button";edit.className="action-btn";edit.textContent="Editar";edit.addEventListener("click",()=>void moradoresOpenDetail(item.id,false));wrap.append(edit);}
   if(moradoresDeleteEnabled&&moradoresCan("delete")){const del=document.createElement("button");del.type="button";del.className="action-btn";del.textContent="Excluir";del.disabled=moradoresSaving||moradoresImportBusy;del.addEventListener("click",()=>void moradoresDelete(item));wrap.append(del);}
   actions.append(wrap);row.append(actions);tbody.append(row);
  }
@@ -1426,8 +1430,8 @@ function moradoresOwnerFields(){
  fields.hidden=condition.value!=="Inquilino"&&!hasOwner;
  fields.style.display=fields.hidden?"none":"grid";
 }
-async function moradoresStartEdit(id){
- if(moradoresSaving||!moradoresCan("update")||!moradoresApiClient)return;
+async function moradoresOpenDetail(id,readOnly){
+ if(moradoresSaving||!moradoresCan("read")||(!readOnly&&!moradoresCan("update"))||!moradoresApiClient)return;
  const detailSequence=++moradoresDetailSequence;
  moradoresSetStatus("Carregando detalhes do cadastro…");
  try{
@@ -1435,16 +1439,17 @@ async function moradoresStartEdit(id){
   if(detailSequence!==moradoresDetailSequence||moduloAtual!=="moradores")return;
   if(!item||item.id!==id)throw new Error("A API retornou um cadastro inválido.");
   moradorEditingId=id;
+  moradorReadOnly=readOnly;
   const condition=document.getElementById("mor-condition");
   for(const option of Array.from(condition.options))if(option.dataset.legacy)option.remove();
   if(item.condicao&&!Array.from(condition.options).some(option=>option.value===item.condicao)){const option=new Option(item.condicao,item.condicao);option.dataset.legacy="true";condition.add(option);}
   for(const key of ["bloco","apartamento","nome","email","telefone","cpf","petNome","vagaGaragem","condicao","proprietarioNome","proprietarioTel"]){const input=document.querySelector('[name="mor-'+key+'"]');if(input)input.value=item[key]||"";}
   moradoresOwnerFields();
   moradoresShowForm();
-  document.getElementById("mor-form-title").textContent="Detalhes / editar morador";
-  moradoresApplyPermissions();moradoresSetStatus("Detalhes carregados. CPF/RG e contatos são dados pessoais; revise antes de salvar.");
-  document.getElementById("mor-name").focus();
- }catch(error){moradoresSetStatus(error?.status===403?"Acesso negado aos detalhes do morador.":(error?.message||"Não foi possível carregar o cadastro."),"err");}
+  document.getElementById("mor-form-title").textContent=readOnly?"Visualizar morador":"Editar morador";
+  moradoresApplyPermissions();moradoresSetStatus(readOnly?"Ficha aberta para consulta.":"Detalhes carregados. Revise os dados antes de salvar.");
+  document.getElementById(readOnly?"mor-cancel":"mor-name").focus();
+ }catch(error){if(detailSequence!==moradoresDetailSequence||moduloAtual!=="moradores")return;moradoresSetStatus(error?.status===403?"Acesso negado aos detalhes do morador.":(error?.message||"Não foi possível carregar o cadastro."),"err");}
 }
 function moradoresShowForm(){
  const editor=document.getElementById("mor-editor");if(!editor)return;editor.hidden=false;editor.style.display="";
@@ -1452,7 +1457,7 @@ function moradoresShowForm(){
 }
 function moradoresResetForm(){
  moradoresDetailSequence++;
- const form=document.getElementById("mor-form");if(!form)return;form.reset();moradorEditingId=null;
+ const form=document.getElementById("mor-form");if(!form)return;form.reset();moradorEditingId=null;moradorReadOnly=false;
  for(const option of Array.from(document.getElementById("mor-condition").options))if(option.dataset.legacy)option.remove();
  moradoresOwnerFields();
  const editor=document.getElementById("mor-editor");if(editor){editor.hidden=true;editor.style.display="none";}
@@ -1460,7 +1465,7 @@ function moradoresResetForm(){
  moradoresApplyPermissions();
 }
 async function moradoresSave(event){
- event.preventDefault();if(!moradoresApiClient||moradoresSaving)return;
+ event.preventDefault();if(!moradoresApiClient||moradoresSaving||moradorReadOnly)return;
  const api=moradoresApiClient,id=moradorEditingId;
  const editing=Boolean(moradorEditingId),action=editing?"update":"create";
  if(!moradoresCan(action)){moradoresSetStatus("Seu perfil não possui autorização para esta operação.","err");return;}
@@ -1538,7 +1543,7 @@ function moradoresView(){
   <li>Exclusão física somente aparece quando autorizada pelo servidor; a política de retenção e desligamento deve ser aprovada antes da ativação.</li>
   <li>O endpoint não oferece paginação e os filtros atuais não incluem e-mail, telefone ou CPF.</li>
  </ul></section>`;
- moradorEditingId=null;moradoresDeleteEnabled=false;moradoresLoaded=false;moradoresDetailSequence++;
+ moradorEditingId=null;moradorReadOnly=false;moradoresDeleteEnabled=false;moradoresLoaded=false;moradoresDetailSequence++;
  document.getElementById("mor-new").addEventListener("click",()=>{if(moradoresSaving||!moradoresCan("create")||!moradoresApiClient)return;moradoresResetForm();moradoresShowForm();document.getElementById("mor-bloco").focus();});
  document.getElementById("mor-form").addEventListener("submit",moradoresSave);
  document.getElementById("mor-condition").addEventListener("change",moradoresOwnerFields);
@@ -2333,10 +2338,41 @@ function usuariosRenderRows(){
   const tr=document.createElement("tr");
   for(const value of [user.nome,user.email,user.cargo,user.perfil,user.status]){const td=document.createElement("td");td.textContent=value;tr.append(td);}
   const actions=document.createElement("td");actions.className="table-actions";
+  if(usuariosCan("read")){
+   const permissions=document.createElement("button");permissions.type="button";permissions.className="action-btn";
+   permissions.textContent="Ver permissões";permissions.dataset.userAction="permissions";permissions.dataset.userId=user.id;
+   actions.append(permissions);
+  }
   if(usuariosCan("update")){const edit=document.createElement("button");edit.type="button";edit.className="action-btn";edit.textContent="Editar dados";edit.dataset.userAction="edit";edit.dataset.userId=user.id;actions.append(edit);}
   if(usuariosCan("deactivate")&&user.status==="Ativo"&&user.email.toLowerCase()!==(bravoCurrentUser?.email||"").toLowerCase()){const deactivate=document.createElement("button");deactivate.type="button";deactivate.className="action-btn";deactivate.textContent="Desativar";deactivate.dataset.userAction="deactivate";deactivate.dataset.userId=user.id;actions.append(deactivate);}
   if(!actions.childElementCount){const span=document.createElement("span");span.className="form-hint";span.textContent="Sem ações disponíveis";actions.append(span);}
   tr.append(actions);tbody.append(tr);
+ }
+}
+async function usuariosShowPermissions(id){
+ const user=usuariosItems.find(item=>item.id===id);
+ const api=usuariosApiClient,dialog=document.getElementById("usr-permissions");
+ if(!user||!api||!dialog||dialog.open||!usuariosCan("read"))return;
+ const body=dialog.querySelector("tbody"),message=dialog.querySelector("[role=status]");
+ dialog.querySelector("h2").textContent="Permissões de "+user.email;
+ body.replaceChildren();message.textContent="Consultando permissões…";dialog.showModal();
+ try{
+  const data=await api.get("/api/v1/usuarios/"+encodeURIComponent(id)+"/permissoes");
+  if(!dialog.isConnected||!dialog.open||api!==usuariosApiClient)return;
+  const effective=new Set(data.efetivas);
+  const modules=new Set(data.catalogo.map(capability=>capability.split(":")[0]));
+  const labels={read:"Visualizar",update:"Editar",deactivate:"Inativar",delete:"Excluir"};
+  for(const key of modules){
+   const row=body.insertRow();
+   row.insertCell().textContent=key.replaceAll("_"," ");
+   for(const action of Object.keys(labels)){
+    const capability=key+":"+action;
+    row.insertCell().textContent=effective.has(capability)?"Permitido":data.catalogo.includes(capability)?"Bloqueado":"Indisponível";
+   }
+  }
+  message.textContent="Permissões atuais do perfil "+user.perfil+".";
+ }catch{
+  if(dialog.isConnected&&dialog.open)message.textContent="Não foi possível consultar as permissões.";
  }
 }
 async function usuariosLoad(api=usuariosApiClient){
@@ -2424,6 +2460,12 @@ function usuariosView(){
   <div class="api-toolbar"><div><strong style="font-size:13px">Usuários cadastrados</strong><div class="form-hint">E-mail, perfil e situação retornados pela API autorizada</div></div><button type="button" id="usr-refresh" class="action-btn" disabled>Atualizar</button></div>
   <div class="api-form" style="grid-template-columns:minmax(0,1fr) auto;align-items:end"><div class="field"><label for="usr-search">Pesquisar</label><input id="usr-search" placeholder="Nome, e-mail, cargo ou perfil" disabled></div><button type="button" id="usr-search-clear" class="action-btn">Limpar</button></div>
   <div class="data-table-wrap"><table class="data-table"><caption>Cadastro interno — sem credenciais locais</caption><thead><tr><th scope="col">Nome</th><th scope="col">E-mail Google</th><th scope="col">Cargo</th><th scope="col">Perfil</th><th scope="col">Status</th><th scope="col">Ações</th></tr></thead><tbody id="usr-rows"><tr><td colspan="6" class="empty-state">Aguardando consulta autenticada.</td></tr></tbody></table></div>
+  <dialog id="usr-permissions" aria-labelledby="usr-permissions-title" style="max-width:calc(100vw - 24px)">
+   <h2 id="usr-permissions-title">Permissões por módulo</h2>
+   <p role="status"></p>
+   <div class="data-table-wrap"><table class="data-table"><thead><tr><th scope="col">Módulo</th><th scope="col">Visualizar</th><th scope="col">Editar</th><th scope="col">Inativar</th><th scope="col">Excluir</th></tr></thead><tbody></tbody></table></div>
+   <form method="dialog"><button class="action-btn">Fechar</button></form>
+  </dialog>
   <p id="usr-note" class="form-hint" role="note">A API controla as permissões efetivas; os controles visuais não substituem a autorização do servidor.</p>
  </section>
  <section class="panel" style="margin-top:16px"><div class="section-head" style="margin-top:0"><h2>Proteções administrativas</h2><span>Regras do backend</span></div><ul style="margin:0;padding-left:18px;color:var(--soft);font-size:12px;line-height:1.9">
@@ -2438,7 +2480,7 @@ function usuariosView(){
  document.getElementById("usr-refresh")?.addEventListener("click",()=>void usuariosLoad());
  document.getElementById("usr-search")?.addEventListener("input",usuariosRenderRows);
  document.getElementById("usr-search-clear")?.addEventListener("click",()=>{const input=document.getElementById("usr-search");if(input)input.value="";usuariosRenderRows();});
- document.getElementById("usr-rows")?.addEventListener("click",event=>{const button=event.target.closest("button[data-user-action]");if(!button)return;const id=button.dataset.userId;if(button.dataset.userAction==="edit")usuariosStartEdit(id);if(button.dataset.userAction==="deactivate")void usuariosDeactivate(id);});
+ document.getElementById("usr-rows")?.addEventListener("click",event=>{const button=event.target.closest("button[data-user-action]");if(!button)return;const id=button.dataset.userId;if(button.dataset.userAction==="permissions")void usuariosShowPermissions(id);if(button.dataset.userAction==="edit")usuariosStartEdit(id);if(button.dataset.userAction==="deactivate")void usuariosDeactivate(id);});
  usuariosApplyPermissions();usuariosRenderRows();if(usuariosApiClient)void usuariosLoad(usuariosApiClient);
 }
 function ccNumber(value,digits=3){
