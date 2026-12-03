@@ -808,22 +808,32 @@ function estoqueRenderRows(){
   const values=[item.etiqueta||"—",item.item,[item.marca,item.linha].filter(Boolean).join(" / ")||"—",item.fabricante||"—",item.fornecedor||"—",item.origem||"—",item.senhaCadeado||"—",item.setor||"—",Number(item.quantidade).toLocaleString("pt-BR",{maximumFractionDigits:3})+" "+item.unidade,Number(item.minimo).toLocaleString("pt-BR",{maximumFractionDigits:3})+" / "+Number(item.maximo).toLocaleString("pt-BR",{maximumFractionDigits:3}),estoqueLevel(item)];
   for(const value of values){const cell=document.createElement("td");cell.textContent=String(value??"—");row.append(cell);}
   const actions=document.createElement("td"),wrap=document.createElement("div");wrap.className="row-actions";
-  if(estoqueCan("update")){const edit=document.createElement("button");edit.type="button";edit.className="action-btn";edit.textContent="Editar";edit.addEventListener("click",()=>estoqueStartEdit(item.id));wrap.append(edit);}
+  if(estoqueCan("update")){
+   const edit=document.createElement("button");
+   edit.type="button";edit.className="action-btn";edit.textContent="Editar";edit.disabled=estoqueSaving;
+   edit.addEventListener("click",()=>estoqueStartEdit(item.id));wrap.append(edit);
+   const nextStatus=item.status==="Inativo"?"Ativo":"Inativo";
+   const toggle=document.createElement("button");
+   toggle.type="button";toggle.className="action-btn";toggle.textContent=nextStatus==="Inativo"?"Inativar":"Reativar";
+   toggle.disabled=estoqueSaving;
+   toggle.addEventListener("click",()=>estoqueStartEdit(item.id,nextStatus));wrap.append(toggle);
+  }
   if(estoqueCan("read")){const label=document.createElement("button");label.type="button";label.className="action-btn";label.textContent="Etiqueta";label.addEventListener("click",()=>estoquePrintLabels(item.id));wrap.append(label);}
   actions.append(wrap);row.append(actions);tbody.append(row);
   void estoqueRenderPhoto(photoCell,item);
  }
 }
-function estoqueStartEdit(id){
+function estoqueStartEdit(id,nextStatus){
  if(estoqueSaving)return;
  const item=estoqueItems.find(entry=>entry.id===id);if(!item||!estoqueCan("update"))return;
  estoqueEditingId=id;
- const values={item:item.item,etiqueta:item.etiqueta,marca:item.marca,linha:item.linha,fabricante:item.fabricante,dataCadastro:item.dataCadastro,setor:item.setor,unidade:item.unidade,quantidade:item.quantidade,minimo:item.minimo,maximo:item.maximo,valorUnitario:item.valorUnitario,status:item.status,cor:item.cor,fotoPath:item.fotoPath,fornecedor:item.fornecedor,origem:item.origem,senhaCadeado:item.senhaCadeado};
+ const values={item:item.item,etiqueta:item.etiqueta,marca:item.marca,linha:item.linha,fabricante:item.fabricante,dataCadastro:item.dataCadastro,setor:item.setor,unidade:item.unidade,quantidade:item.quantidade,minimo:item.minimo,maximo:item.maximo,valorUnitario:item.valorUnitario,status:nextStatus??item.status,cor:item.cor,fotoPath:item.fotoPath,fornecedor:item.fornecedor,origem:item.origem,senhaCadeado:item.senhaCadeado};
  for(const [key,value] of Object.entries(values)){const input=document.getElementById("est-"+({dataCadastro:"data",valorUnitario:"valor",fotoPath:"foto-path",status:"item-status"}[key]||key));if(input)input.value=value??"";}
  document.getElementById("est-foto").value="";
- const heading=document.querySelector("#est-form")?.previousElementSibling?.querySelector("h2");if(heading)heading.textContent="Editar produto";
- estoqueApplyPermissions();estoqueSetStatus("Editando cadastro. O saldo com movimentações não pode ser alterado aqui.");
- document.getElementById("est-item").focus();
+ const heading=document.querySelector("#est-form")?.previousElementSibling?.querySelector("h2");if(heading)heading.textContent=nextStatus==="Inativo"?"Inativar produto":nextStatus==="Ativo"?"Reativar produto":"Editar produto";
+ estoqueApplyPermissions();
+ estoqueSetStatus(nextStatus?"Confira o status e salve para confirmar.":"Editando cadastro. O saldo com movimentações não pode ser alterado aqui.");
+ document.getElementById(nextStatus?"est-item-status":"est-item").focus();
 }
 function estoqueResetForm(){
  const form=document.getElementById("est-form");if(!form)return;form.reset();estoqueEditingId=null;
@@ -2336,7 +2346,7 @@ function usuariosRenderRows(){
    actions.append(permissions);
   }
   if(usuariosCan("update")){const edit=document.createElement("button");edit.type="button";edit.className="action-btn";edit.textContent="Editar dados";edit.dataset.userAction="edit";edit.dataset.userId=user.id;actions.append(edit);}
-  if(usuariosCan("deactivate")&&user.status==="Ativo"&&user.email.toLowerCase()!==(bravoCurrentUser?.email||"").toLowerCase()){const deactivate=document.createElement("button");deactivate.type="button";deactivate.className="action-btn";deactivate.textContent="Desativar";deactivate.dataset.userAction="deactivate";deactivate.dataset.userId=user.id;actions.append(deactivate);}
+  if(usuariosCan("deactivate")&&user.status==="Ativo"&&user.email.toLowerCase()!==(bravoCurrentUser?.email||"").toLowerCase()){const deactivate=document.createElement("button");deactivate.type="button";deactivate.className="action-btn";deactivate.textContent="Inativar";deactivate.dataset.userAction="deactivate";deactivate.dataset.userId=user.id;actions.append(deactivate);}
   if(!actions.childElementCount){const span=document.createElement("span");span.className="form-hint";span.textContent="Sem ações disponíveis";actions.append(span);}
   tr.append(actions);tbody.append(tr);
  }
