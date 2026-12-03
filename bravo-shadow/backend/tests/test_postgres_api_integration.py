@@ -32,13 +32,13 @@ class FakeCursor:
             self.rowcount = 1
             return
 
-        if sql.startswith("SELECT id, codigo, nome, tipo, version FROM bravo_shadow.plano_contas"):
+        if sql.startswith("SELECT id, codigo, nome, tipo, version, inativado_em IS NOT NULL FROM bravo_shadow.plano_contas"):
             if "WHERE id = %s" in sql:
                 item = state.plan_accounts.get(params[0])
-                self.rows = [tuple(item.values())] if item else []
+                self.rows = [(*tuple(item.values()), False)] if item else []
             else:
                 self.rows = [
-                    (item["id"], item["codigo"], item["nome"], item["tipo"], item["version"])
+                    (item["id"], item["codigo"], item["nome"], item["tipo"], item["version"], False)
                     for item in sorted(state.plan_accounts.values(), key=lambda row: row["codigo"])
                 ]
             return
