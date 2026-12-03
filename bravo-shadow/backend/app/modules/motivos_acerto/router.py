@@ -32,6 +32,16 @@ def create_reason(
     return get_service(request).create(data, actor=principal, request_id=getattr(request.state, "request_id", None))
 
 
+@router.put("/{item_id}", response_model=MotivoAcerto)
+def update_reason(
+    item_id: str,
+    data: MotivoAcertoInput,
+    request: Request,
+    principal: AuthenticatedPrincipal = Depends(require_capability_dependency("motivos_estoque:update")),
+):
+    return get_service(request).update(item_id, data, actor=principal, request_id=getattr(request.state, "request_id", None))
+
+
 @router.delete("/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_reason(
     item_id: str,
