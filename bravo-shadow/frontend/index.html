@@ -1155,7 +1155,7 @@ function estoqueChecklist(){
  const old=document.getElementById("est-checklist-dialog");if(old)old.remove();
  const dialog=document.createElement("dialog");dialog.id="est-checklist-dialog";
  Object.assign(dialog.style,{width:"min(760px,94vw)",maxHeight:"90vh",overflow:"auto",background:"var(--panel,#171b22)",color:"var(--text,#e5e7eb)",border:"1px solid var(--line,#475569)",borderRadius:"16px",padding:"20px"});
- dialog.innerHTML='<h2>Checklist de entrega e devolução</h2><p>Conferência dos produtos ativos por setor.</p><form id="est-checklist-form" class="api-form" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div class="field"><label>Salão / setor<select name="sector"></select></label></div><div class="field"><label>Tipo de vistoria<select name="moment"><option>Entrega antes do uso</option><option>Devolução após o uso</option><option>Conferência de rotina</option></select></label></div><div class="field"><label>Data<input type="date" name="date" required></label></div><div class="field"><label>Morador responsável<input name="resident" maxlength="120"></label></div><div class="field"><label>Bloco / unidade<input name="unit" maxlength="60"></label></div><div class="field"><label>Reserva / evento<input name="event" maxlength="120"></label></div><div class="field" style="grid-column:1/-1"><label>Observações gerais<textarea name="notes" rows="3" maxlength="1200"></textarea></label></div><div style="grid-column:1/-1;overflow:auto" id="est-checklist-preview"></div><div style="grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="action-btn" id="est-checklist-close">Fechar</button><button type="button" class="action-btn primary" id="est-checklist-save" disabled>Salvar vistoria</button><button type="submit" class="action-btn">Gerar checklist / PDF</button></div><p id="est-checklist-message" role="status" aria-live="polite" style="grid-column:1/-1"></p></form>';
+ dialog.innerHTML='<h2>Checklist de entrega e devolução</h2><p>Conferência dos produtos ativos por setor.</p><form id="est-checklist-form" class="api-form" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div class="field"><label>Salão / setor<select name="sector"></select></label></div><div class="field"><label>Tipo de vistoria<select name="moment"><option>Entrega antes do uso</option><option>Devolução após o uso</option><option>Conferência de rotina</option></select></label></div><div class="field"><label>Data<input type="date" name="date" required></label></div><div class="field"><label>Morador responsável<input name="resident" maxlength="120"></label></div><div class="field"><label>Bloco / unidade<input name="unit" maxlength="60"></label></div><div class="field"><label>Reserva / evento<input name="event" maxlength="120"></label></div><div class="field" style="grid-column:1/-1"><label>Observações gerais<textarea name="notes" rows="3" maxlength="1200"></textarea></label></div><div id="est-model-toolbar" style="grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><label class="field" style="flex:1;min-width:180px">Modelo reutilizável<select id="est-model-select"><option value="">Novo checklist</option></select></label><button type="button" class="action-btn" id="est-model-load">Utilizar modelo</button><button type="button" class="action-btn" id="est-model-new">Salvar como modelo</button><button type="button" class="action-btn" id="est-model-edit">Atualizar modelo</button><button type="button" class="action-btn" id="est-model-disable">Inativar modelo</button><p id="est-model-message" role="status" style="width:100%"></p></div><div style="grid-column:1/-1;overflow:auto" id="est-checklist-preview"></div><div style="grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="action-btn" id="est-checklist-close">Fechar</button><button type="button" class="action-btn primary" id="est-checklist-save" disabled>Salvar vistoria</button><button type="submit" class="action-btn">Gerar checklist / PDF</button></div><p id="est-checklist-message" role="status" aria-live="polite" style="grid-column:1/-1"></p></form>';
  document.body.append(dialog);
  const form=dialog.querySelector("form"), fields=form.elements;
  for(const sector of sectors)fields.sector.add(new Option(sector,sector));
@@ -1171,7 +1171,7 @@ function estoqueChecklist(){
  if(!estoqueCan("create"))message.textContent="Seu perfil permite consultar e imprimir, mas não registrar vistorias.";
  dialog.addEventListener("cancel",event=>{if(busy)event.preventDefault();});
  save.onclick=async()=>{
-  if(saved||busy||api!==estoqueApiClient||!estoqueCan("create"))return;
+  if(saved||busy||modelBusy||api!==estoqueApiClient||!estoqueCan("create"))return;
   if(!form.reportValidity())return;
   const chosen=selected().filter(item=>checks.get(item.id)?.include);
   if(!chosen.length){message.textContent="Selecione pelo menos um produto.";return;}
@@ -1182,7 +1182,7 @@ function estoqueChecklist(){
   message.textContent="Registrando vistoria…";
   try{await api.post("/api/v1/estoque/vistorias",payload);if(api!==estoqueApiClient||!dialog.isConnected)return;saved=true;message.textContent="Vistoria registrada. Consulte o histórico para visualizar o registro salvo.";}
   catch(error){if(api!==estoqueApiClient||!dialog.isConnected)return;message.textContent=error?.status===409?"Esta identificação já foi registrada. Confira o histórico antes de repetir.":error?.status===403?"Seu perfil não possui autorização para registrar vistorias.":"Não foi possível confirmar o salvamento. Confira o histórico antes de tentar novamente.";}
-  finally{busy=false;if(dialog.isConnected){controls.forEach(([el,disabled])=>el.disabled=disabled);if(saved){for(const el of form.querySelectorAll("input,select,textarea"))el.disabled=true;for(const el of dialog.querySelectorAll("#est-checklist-preview button"))el.disabled=true;}save.disabled=saved||api!==estoqueApiClient||!estoqueCan("create");}}
+  finally{busy=false;if(dialog.isConnected){controls.forEach(([el,disabled])=>el.disabled=disabled);if(saved){for(const el of form.querySelectorAll("input,select,textarea"))el.disabled=true;for(const el of dialog.querySelectorAll("#est-checklist-preview button"))el.disabled=true;}save.disabled=saved||api!==estoqueApiClient||!estoqueCan("create");syncModels();}}
  };
  const preview=()=>{
   const div=dialog.querySelector("#est-checklist-preview");div.replaceChildren();
@@ -1205,6 +1205,77 @@ function estoqueChecklist(){
   }
  };
  fields.sector.addEventListener("change",preview);preview();
+ const modelSelect=dialog.querySelector("#est-model-select"), modelMessage=dialog.querySelector("#est-model-message");
+ const modelLoad=dialog.querySelector("#est-model-load"),modelNew=dialog.querySelector("#est-model-new"),modelEdit=dialog.querySelector("#est-model-edit"),modelDisable=dialog.querySelector("#est-model-disable");
+ let models=[],modelBusy=false,modelReady=false,modelAttempt=null;
+ const modelAllowed=()=>dialog.isConnected&&api===estoqueApiClient&&estoqueCan("read")&&!saved&&!busy;
+ const chosenModel=()=>models.find(m=>String(m.id)===modelSelect.value);
+ const syncModels=()=>{
+  const active=modelAllowed()&&!modelBusy&&modelReady;
+  modelSelect.disabled=!active;modelLoad.disabled=!active||!chosenModel();
+  modelNew.disabled=!active||!estoqueCan("create")||!globalThis.crypto?.randomUUID;
+  modelEdit.disabled=modelDisable.disabled=!active||!chosenModel()||!estoqueCan("update");
+ };
+ const refreshModels=async(prefer="")=>{
+  modelBusy=true;syncModels();modelMessage.textContent="Consultando modelos…";
+  try{
+   const list=[];
+   for(let offset=0;;offset+=100){
+    const page=await api.get("/api/v1/estoque/modelos-vistoria?limit=100&offset="+offset);
+    if(!dialog.isConnected||api!==estoqueApiClient)return;
+    if(!Array.isArray(page))throw Error("Resposta inválida");
+    list.push(...page);if(page.length<100)break;
+   }
+   models=list.filter(m=>m&&m.ativo&&Array.isArray(m.produtos));modelSelect.replaceChildren(new Option("Novo checklist",""));
+   for(const m of models)modelSelect.add(new Option(m.nome+" — "+m.setor,String(m.id)));
+   if(models.some(m=>String(m.id)===prefer))modelSelect.value=prefer;
+   modelReady=true;modelMessage.textContent=models.length?models.length+" modelo(s) disponível(is).":"Nenhum modelo cadastrado.";
+  }catch(error){modelReady=false;modelMessage.textContent="Não foi possível consultar os modelos.";}
+  finally{modelBusy=false;syncModels();}
+ };
+ modelSelect.onchange=syncModels;
+ modelLoad.onclick=()=>{
+  if(!modelAllowed()||modelBusy)return;const m=chosenModel();if(!m)return;
+  if(!sectors.includes(m.setor)){modelMessage.textContent="O setor deste modelo não possui produtos ativos.";return;}
+  if([...checks.values()].some(v=>v.quantity!==""||v.status||v.notes)&&!confirm("Carregar o modelo e substituir a conferência atual?"))return;
+  fields.sector.value=m.setor;fields.moment.value=m.tipo;checks.clear();const wanted=new Set(m.produtos.map(String)),available=selected();
+  for(const item of available)checks.set(item.id,{include:wanted.has(String(item.id)),quantity:"",status:"",notes:""});
+  preview();const count=available.filter(i=>wanted.has(String(i.id))).length;
+  modelMessage.textContent=count+" produto(s) selecionado(s)."+(count<wanted.size?" Alguns produtos não estão mais disponíveis neste setor.":"");
+ };
+ const saveModel=async(editing)=>{
+  if(!modelAllowed()||modelBusy||!modelReady||!estoqueCan(editing?"update":"create"))return;
+  const existing=editing?chosenModel():null;if(editing&&!existing)return;
+  const products=selected().filter(i=>checks.get(i.id)?.include).map(i=>String(i.id));
+  if(!products.length){modelMessage.textContent="Selecione pelo menos um produto.";return;}
+  if(products.length>500){modelMessage.textContent="Selecione no máximo 500 produtos.";return;}
+  const name=prompt(editing?"Nome do modelo atualizado:":"Nome do novo modelo:",existing?.nome||"");
+  if(name===null)return;const nome=name.trim();if(!nome||nome.length>120){modelMessage.textContent="Informe um nome de até 120 caracteres.";return;}
+  const payload={nome,setor:fields.sector.value,tipo:fields.moment.value,produtos:products,ativo:true};
+  const signature=JSON.stringify(payload);
+  if(!editing&&(!modelAttempt||modelAttempt.signature!==signature))modelAttempt={signature,id:crypto.randomUUID()};
+  const id=editing?String(existing.id):modelAttempt.id;
+  modelBusy=true;syncModels();save.disabled=true;modelMessage.textContent="Salvando modelo…";
+  try{
+   if(editing)await api.put("/api/v1/estoque/modelos-vistoria/"+encodeURIComponent(id),payload);
+   else await api.post("/api/v1/estoque/modelos-vistoria",{...payload,id});
+   if(!dialog.isConnected||api!==estoqueApiClient)return;
+   modelAttempt=null;await refreshModels(id);
+   if(modelReady)modelMessage.textContent="Modelo salvo.";
+  }catch(error){modelMessage.textContent=error?.status===409?"Modelo já registrado. Reabra o formulário para consultar.":"Não foi possível confirmar o salvamento do modelo.";}
+  finally{modelBusy=false;syncModels();save.disabled=saved||busy||api!==estoqueApiClient||!estoqueCan("create")||!globalThis.crypto?.randomUUID;}
+ };
+ modelNew.onclick=()=>void saveModel(false);modelEdit.onclick=()=>void saveModel(true);
+ modelDisable.onclick=async()=>{
+  if(!modelAllowed()||modelBusy||!estoqueCan("update"))return;const m=chosenModel();
+  if(!m||!confirm("Inativar o modelo "+m.nome+"? As vistorias anteriores serão preservadas."))return;
+  modelBusy=true;syncModels();save.disabled=true;
+  try{await api.post("/api/v1/estoque/modelos-vistoria/"+encodeURIComponent(String(m.id))+"/inativar",{});if(!dialog.isConnected||api!==estoqueApiClient)return;await refreshModels();if(modelReady)modelMessage.textContent="Modelo inativado.";}
+  catch(error){modelMessage.textContent="Não foi possível confirmar a inativação.";}
+  finally{modelBusy=false;syncModels();save.disabled=saved||busy||api!==estoqueApiClient||!estoqueCan("create")||!globalThis.crypto?.randomUUID;}
+ };
+ syncModels();void refreshModels();
+ 
  dialog.querySelector("#est-checklist-close").onclick=()=>dialog.close();
  dialog.addEventListener("close",()=>dialog.remove(),{once:true});
  form.addEventListener("submit",event=>{
