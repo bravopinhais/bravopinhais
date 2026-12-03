@@ -3347,16 +3347,16 @@ function catalogRenderRows(tbodyId,items,emptyText){
   const row=document.createElement("tr"),cell=document.createElement("td"),actions=document.createElement("td"),wrap=document.createElement("div");
   cell.textContent=item.nome;wrap.className="row-actions";
   appendRecordViewAction(wrap,key,category?"Pasta / categoria":"Motivo de estoque",[["Nome",item.nome]]);
-  if(category&&api&&catalogCan(key,"delete")){
+  if(api&&catalogCan(key,"delete")&&typeof api.delete==="function"){
    const button=document.createElement("button");button.type="button";button.className="action-btn danger";button.textContent="Excluir";
    button.addEventListener("click",async()=>{
-    if(button.disabled||api!==catalogApiClient||!catalogCan(key,"delete")||!window.confirm("Excluir esta categoria? Categorias vinculadas a documentos não podem ser excluídas."))return;
+    if(button.disabled||api!==catalogApiClient||!catalogCan(key,"delete")||!window.confirm(category?"Excluir esta categoria? Categorias vinculadas a documentos não podem ser excluídas.":"Excluir este motivo? Motivos utilizados em movimentações não podem ser excluídos."))return;
     button.disabled=true;
     try{
-     await api.delete("/api/v1/categorias/"+encodeURIComponent(item.id));
-     if(api===catalogApiClient&&moduloAtual==="categorias"){await catalogLoad(api);catalogStatus("pastas-category-status","Categoria excluída.","ok");}
+     await api.delete((category?"/api/v1/categorias/":"/api/v1/motivos-acerto-estoque/")+encodeURIComponent(item.id));
+     if(api===catalogApiClient&&moduloAtual==="categorias"){await catalogLoad(api);catalogStatus(category?"pastas-category-status":"pastas-reason-status",category?"Categoria excluída.":"Motivo excluído.","ok");}
     }catch(error){
-     if(button.isConnected)catalogStatus("pastas-category-status",error?.status===409?"Esta categoria está vinculada a documentos e não pode ser excluída.":"Não foi possível excluir a categoria.","err");
+     if(button.isConnected)catalogStatus(category?"pastas-category-status":"pastas-reason-status",error?.status===409?(category?"Esta categoria está vinculada a documentos e não pode ser excluída.":"Este motivo está vinculado a movimentações e não pode ser excluído."):"Não foi possível excluir o cadastro.","err");
     }finally{button.disabled=false;}
    });wrap.append(button);
   }
