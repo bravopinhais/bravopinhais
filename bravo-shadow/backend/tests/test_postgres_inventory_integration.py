@@ -617,7 +617,7 @@ def test_hosted_stock_permissions_create_update_and_rollback(postgres_inventory_
             GRANT USAGE ON SCHEMA bravo_shadow TO bravo_shadow_auth_preview;
             GRANT SELECT (id, item, quantidade, minimo, maximo, etiqueta, foto_nome,
                 foto_compactada_gzip, marca, linha, fabricante, data_cadastro, setor,
-                unidade, valor_unitario, status, cor, foto_path, created_at)
+                unidade, valor_unitario, status, cor, foto_path, created_at, excluido_em)
                 ON bravo_shadow.estoque TO bravo_shadow_auth_preview;
             GRANT SELECT (produto_id) ON bravo_shadow.acertos_estoque TO bravo_shadow_auth_preview;
             GRANT INSERT ON bravo_shadow.audit_events TO bravo_shadow_auth_preview;
@@ -686,7 +686,7 @@ def test_hosted_cadastro_permissions_and_audit_rollback(postgres_inventory_datab
             END $$;
             GRANT USAGE ON SCHEMA bravo_shadow TO bravo_shadow_auth_preview;
             GRANT INSERT ON bravo_shadow.audit_events TO bravo_shadow_auth_preview;
-            GRANT SELECT (id, bloco, apartamento, nome, email, telefone, cpf, pet_nome, vaga_garagem)
+            GRANT SELECT (id, bloco, apartamento, nome, email, telefone, cpf, pet_nome, vaga_garagem, excluido_em, inativado_em)
                 ON bravo_shadow.moradores TO bravo_shadow_auth_preview;
             GRANT SELECT (id, tipo, plano_conta_id, historico, valor, created_at, version)
                 ON bravo_shadow.financeiro TO bravo_shadow_auth_preview;
@@ -824,7 +824,7 @@ def test_hosted_document_permissions_private_access_and_atomic_writes(postgres_i
             END $$;
             GRANT USAGE ON SCHEMA bravo_shadow TO bravo_shadow_auth_preview;
             GRANT SELECT (id, pasta, categoria_id, titulo, nome_arquivo,
-                          arquivo_compactado_gzip, created_at, updated_at, version)
+                          arquivo_compactado_gzip, created_at, updated_at, version, excluido_em, inativado_em)
                 ON bravo_shadow.documentos TO bravo_shadow_auth_preview;
             GRANT INSERT ON bravo_shadow.audit_events TO bravo_shadow_auth_preview;
             CREATE POLICY hosted_document_baseline_read ON bravo_shadow.documentos
