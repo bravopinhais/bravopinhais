@@ -142,6 +142,19 @@ try{
 @media print{.record-card-filter{display:none}}
 @media screen{.record-cards tbody tr:not(:focus-within){content-visibility:auto;contain-intrinsic-block-size:auto 65px}}
 .trash-record{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:10px}.trash-record strong{overflow-wrap:anywhere}.trash-record button{margin-inline-start:auto}
+@media screen {
+ .record-cards tbody td[data-record-actions]{flex:0 0 100%;margin-inline-start:0}
+ .record-cards .row-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:8px}
+ .record-cards .row-actions .action-btn{flex:0 0 auto;min-height:40px;max-width:100%;white-space:normal;overflow-wrap:normal;word-break:normal}
+ .documentos-filtros{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:8px}
+ .documentos-filtros :is(input,select){width:100%;min-width:0;min-height:42px;padding:8px 10px;font:inherit;background:var(--bg);color:var(--text);border:1px solid var(--line2);border-radius:8px}
+ #documentos-search{grid-column:1/-1}
+ #documentos-filter-clear{justify-self:start}
+}
+@media screen and (max-width:440px){
+ .documentos-filtros{grid-template-columns:minmax(0,1fr)}
+ .record-cards .row-actions .action-btn{min-height:44px}
+}
 </style>
 </head>
 <body>
@@ -3278,7 +3291,7 @@ function documentosView(){
    <p data-pdf-status role="status" aria-live="polite"></p>
   </dialog>
   <div class="section-head" style="margin-top:24px"><h2>Documentos cadastrados</h2><span id="documentos-count">Aguardando consulta</span></div>
-  <div class="api-toolbar"><input id="documentos-search" type="search" placeholder="Buscar por título, pasta ou nome do arquivo" aria-label="Buscar documentos" disabled><select id="documentos-filter-folder" aria-label="Filtrar por pasta" disabled><option value="">Todas as pastas</option></select><select id="documentos-filter-format" aria-label="Filtrar por formato" disabled><option value="">Todos os formatos</option></select><button type="button" id="documentos-filter-clear" class="btn-secondary" disabled>Limpar filtros</button></div>
+  <div class="api-toolbar documentos-filtros"><input id="documentos-search" type="search" placeholder="Buscar documentos" aria-label="Buscar documentos" disabled><select id="documentos-filter-folder" aria-label="Filtrar por pasta" disabled><option value="">Todas as pastas</option></select><select id="documentos-filter-format" aria-label="Filtrar por formato" disabled><option value="">Todos os formatos</option></select><button type="button" id="documentos-filter-clear" class="btn-secondary" disabled>Limpar filtros</button></div>
   <div class="table-wrap"><table class="record-cards" role="table"><thead><tr><th>Pasta</th><th>Título</th><th>Arquivo original</th><th>Formato</th><th scope="col">Situação</th><th>Ações</th></tr></thead><tbody id="documentos-rows"><tr><td colspan="6" class="empty-state">A lista será carregada após a conexão segura com a API.</td></tr></tbody></table></div>
   <div class="notice" style="margin-top:16px"><div class="notice-icon">ⓘ</div><div><strong>Limites preservados nesta etapa</strong><p>Use o ícone de olho para visualizar PDFs ou Baixar para salvar o arquivo.</p></div></div>
  </section>`;
