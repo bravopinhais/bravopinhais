@@ -147,22 +147,32 @@ if (root) {
     }
 
     try {
-      const response = await fetch(settings.apiBase + "/api/v1/auth/me", {
-        headers: { "X-Bravo-Session": "1" },
-        credentials: "same-origin",
-        cache: "no-store",
-        redirect: "error",
-        signal: AbortSignal.timeout(10000),
-      });
+      // AbortController also works on browsers without AbortSignal.timeout().
+      // Keep the timeout through JSON decoding so a stalled body cannot block entry.
+      const controller = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), 10000);
+      let response, verifiedUser;
+      try {
+        response = await fetch(settings.apiBase + "/api/v1/auth/me", {
+          headers: { "X-Bravo-Session": "1" },
+          credentials: "same-origin",
+          cache: "no-store",
+          redirect: "error",
+          signal: controller.signal,
+        });
+        if (response.ok) verifiedUser = await response.json();
+      } finally {
+        window.clearTimeout(timeout);
+      }
       if (response.ok) {
-        await enter(await response.json(), settings);
+        await enter(verifiedUser, settings);
         return;
       }
       if (response.status !== 401 && response.status !== 403) {
         throw new Error("Não foi possível verificar a sessão. Atualize a página para tentar de novo.");
       }
     } catch (error) {
-      showLogin(error.name === "TimeoutError" ? "A verificação demorou. Atualize a página para tentar de novo." : (error.message || "Não foi possível verificar a sessão."), "err");
+      showLogin(error.name === "AbortError" || error.name === "TimeoutError" ? "A verificação demorou. Atualize a página para tentar de novo." : "Não foi possível verificar a sessão. Atualize a página para tentar novamente.", "err");
       return;
     }
 
