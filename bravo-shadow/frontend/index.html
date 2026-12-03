@@ -3346,7 +3346,8 @@ function catalogRenderRows(tbodyId,items,emptyText){
  for(const item of items){
   const row=document.createElement("tr"),cell=document.createElement("td"),actions=document.createElement("td"),wrap=document.createElement("div");
   cell.textContent=item.nome;wrap.className="row-actions";
-  appendRecordViewAction(wrap,key,category?"Pasta / categoria":"Motivo de estoque",[["Nome",item.nome]]);
+  const state=document.createElement("span");state.className="tag";state.style.display="block";state.style.width="fit-content";state.style.marginTop="6px";state.textContent=item.inativo?"Inativo":"Ativo";cell.append(state);
+  appendRecordViewAction(wrap,key,category?"Pasta / categoria":"Motivo de estoque",[["Nome",item.nome],["Situação",item.inativo?"Inativo":"Ativo"]]);
   if(api&&catalogCan(key,"update")&&typeof api.put==="function"){
    const edit=document.createElement("button");edit.type="button";edit.className="action-btn";edit.textContent="Editar";
    edit.addEventListener("click",()=>{
@@ -3373,6 +3374,20 @@ function catalogRenderRows(tbodyId,items,emptyText){
     });
     actions.append(cancel,save);form.append(field,feedback,actions);dialog.append(title,form);document.getElementById("view").append(dialog);dialog.showModal();input.focus();
    });wrap.append(edit);
+  }
+  if(api&&catalogCan(key,"update")&&typeof api.post==="function"){
+   const toggle=document.createElement("button");toggle.type="button";toggle.className="action-btn";toggle.textContent=item.inativo?"Reativar":"Inativar";
+   toggle.addEventListener("click",async()=>{
+    if(toggle.disabled||!toggle.isConnected||api!==catalogApiClient||moduloAtual!=="categorias"||!catalogCan(key,"update"))return;
+    if(!window.confirm(item.inativo?"Reativar este cadastro?":"Inativar este cadastro? O histórico será preservado."))return;
+    toggle.disabled=true;
+    const statusId=category?"pastas-category-status":"pastas-reason-status";
+    try{
+     await api.post((category?"/api/v1/categorias/":"/api/v1/motivos-acerto-estoque/")+encodeURIComponent(item.id)+(item.inativo?"/reativar":"/inativar"),{});
+     if(api===catalogApiClient&&moduloAtual==="categorias"){await catalogLoad(api);catalogStatus(statusId,item.inativo?"Cadastro reativado.":"Cadastro inativado.","ok");}
+    }catch(error){if(toggle.isConnected)catalogStatus(statusId,error?.status===403?"Acesso não autorizado.":"Não foi possível alterar a situação.","err");}
+    finally{toggle.disabled=false;}
+   });wrap.append(toggle);
   }
   if(api&&catalogCan(key,"delete")&&typeof api.delete==="function"){
    const button=document.createElement("button");button.type="button";button.className="action-btn danger";button.textContent="Excluir";
@@ -3567,7 +3582,7 @@ function documentosRenderRows(){
 }
 function documentosRenderCategories(){
  const select=document.getElementById("documentos-folder"),filter=document.getElementById("documentos-filter-folder"),current=select?.value||"",selected=filter?.value||"";
- if(select){select.replaceChildren(new Option("Geral (sem categoria)",""));for(const category of documentosCategories)select.add(new Option(category.nome,category.id));if(current&&documentosEditingCategoryId===current&&!documentosCategories.some(category=>category.id===current))select.add(new Option(documentosEditingFolder,current));if(Array.from(select.options).some(option=>option.value===current))select.value=current;}
+ if(select){select.replaceChildren(new Option("Geral (sem categoria)",""));for(const category of documentosCategories.filter(category=>!category.inativo||category.id===documentosEditingCategoryId))select.add(new Option(category.nome+(category.inativo?" (inativa)":""),category.id));if(current&&documentosEditingCategoryId===current&&!documentosCategories.some(category=>category.id===current))select.add(new Option(documentosEditingFolder,current));if(Array.from(select.options).some(option=>option.value===current))select.value=current;}
  const formats=document.getElementById("documentos-filter-format"),formatSelected=formats?.value||"";if(formats){formats.replaceChildren(new Option("Todos os formatos",""));for(const format of [...new Set(documentosItems.map(documentosFormat))].sort())formats.add(new Option(format,format));if(Array.from(formats.options).some(option=>option.value===formatSelected))formats.value=formatSelected;}
  if(filter){filter.replaceChildren(new Option("Todas as pastas",""));const folders=[...new Set(documentosItems.map(item=>item.pasta))].sort((a,b)=>a.localeCompare(b,"pt-BR"));for(const folder of folders)filter.add(new Option(folder,folder));if(folders.includes(selected))filter.value=selected;}
 }
