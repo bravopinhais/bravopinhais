@@ -252,7 +252,7 @@ function hasBravoCapability(capability){
  return Boolean(bravoCurrentUser&&Array.isArray(bravoCurrentUser.capabilities)&&bravoCurrentUser.capabilities.includes(capability));
 }
 function canReadBravoModule(moduleId){
- if(moduleId==="lixeira")return ["moradores","fornecedores","empregados","estoque","conselheiros","contas_bancarias","formas_monetarias"].some(id=>hasBravoCapability(id+":read")&&hasBravoCapability(id+":delete"));
+ if(moduleId==="lixeira")return ["moradores","fornecedores","empregados","estoque","conselheiros","contas_bancarias","formas_monetarias","plano_contas"].some(id=>hasBravoCapability(id+":read")&&hasBravoCapability(id+":delete"));
  const required=MODULE_READ_CAPABILITIES[moduleId];
  return !bravoCurrentUser||!required||required.some(hasBravoCapability);
 }
@@ -1658,16 +1658,18 @@ function planoContasValidate(items){
 function renderPlanoContasRows(){
  const tbody=document.getElementById("pc-rows");if(!tbody)return;
  const search=(document.getElementById("pc-search")?.value||"").trim().toLocaleLowerCase("pt-BR"),type=document.getElementById("pc-filter-type")?.value||"";
- const filtered=planoContasAccounts.filter(item=>[item.codigo,item.nome,item.tipo].join(" ").toLocaleLowerCase("pt-BR").includes(search)&&(!type||item.tipo===type));
+ const filtered=planoContasAccounts.filter(item=>[item.codigo,item.nome,item.tipo,item.inativo?"Inativo":"Ativo"].join(" ").toLocaleLowerCase("pt-BR").includes(search)&&(!type||item.tipo===type));
  tbody.replaceChildren();
- if(!filtered.length){const row=document.createElement("tr"),cell=document.createElement("td");cell.colSpan=4;cell.className="empty-state";cell.textContent=planoContasAccounts.length?"Nenhuma conta corresponde aos filtros.":"Nenhuma conta do plano cadastrada.";row.append(cell);tbody.append(row);return;}
+ if(!filtered.length){const row=document.createElement("tr"),cell=document.createElement("td");cell.colSpan=5;cell.className="empty-state";cell.textContent=planoContasAccounts.length?"Nenhuma conta corresponde aos filtros.":"Nenhuma conta do plano cadastrada.";row.append(cell);tbody.append(row);return;}
  for(const item of filtered){
   const row=document.createElement("tr");
   for(const value of [item.codigo,item.nome,item.tipo]){const cell=document.createElement("td");cell.textContent=value;row.append(cell);}
-  const actions=document.createElement("td");
-  if(planoContasCan("update")){const edit=document.createElement("button");edit.type="button";edit.className="action-btn";edit.textContent="Editar";edit.dataset.pcAction="edit";edit.dataset.pcId=item.id;actions.append(edit);}
-  else{const label=document.createElement("span");label.className="form-hint";label.textContent="Somente leitura";actions.append(label);}
-  row.append(actions);tbody.append(row);
+  const actions=document.createElement("td"),wrap=document.createElement("div");wrap.className="row-actions";
+  if(planoContasCan("update")){const edit=document.createElement("button");edit.type="button";edit.className="action-btn";edit.textContent="Editar";edit.dataset.pcAction="edit";edit.dataset.pcId=item.id;wrap.append(edit);}
+  else{const label=document.createElement("span");label.className="form-hint";label.textContent="Somente leitura";wrap.append(label);}
+  appendInactivationAction(wrap,"plano_contas",item,planoContasApiClient,loadPlanoContas);
+  appendTrashAction(wrap,"plano_contas",item,planoContasApiClient,loadPlanoContas,planoContasStatus);
+  actions.append(wrap);row.append(actions);tbody.append(row);
  }
 }
 async function loadPlanoContas(api=planoContasApiClient){
@@ -1733,7 +1735,7 @@ function planoContasView(){
  <section class="panel" style="margin-top:16px">
   <div class="api-toolbar"><div><strong style="font-size:13px">Contas cadastradas</strong><div class="form-hint">Consulta protegida · plano_contas:read</div></div><button type="button" id="pc-refresh" class="action-btn" disabled>Atualizar</button></div>
   <div class="api-toolbar"><div class="field" style="flex:1"><label for="pc-search">Pesquisar código ou nome</label><input id="pc-search" type="search" placeholder="Pesquisar conta" disabled></div><div class="field"><label for="pc-filter-type">Tipo de conta</label><select id="pc-filter-type" disabled><option value="">Todos</option><option value="Receita">Receita</option><option value="Despesa">Despesa</option></select></div></div>
-  <div class="data-table-wrap"><table class="data-table record-cards" role="table"><caption>Plano de Contas</caption><thead><tr><th scope="col">Código</th><th scope="col">Nome da conta</th><th scope="col">Tipo</th><th scope="col">Ações</th></tr></thead><tbody id="pc-rows"><tr><td colspan="4" class="empty-state">Aguardando consulta autorizada. Nenhuma conta de exemplo será exibida.</td></tr></tbody></table></div>
+  <div class="data-table-wrap"><table class="data-table record-cards" role="table"><caption>Plano de Contas</caption><thead><tr><th scope="col">Código</th><th scope="col">Nome da conta</th><th scope="col">Tipo</th><th scope="col">Situação</th><th scope="col">Ações</th></tr></thead><tbody id="pc-rows"><tr><td colspan="5" class="empty-state">Aguardando consulta autorizada. Nenhuma conta de exemplo será exibida.</td></tr></tbody></table></div>
   <p id="pc-note" class="form-hint" role="note"></p>
  </section>
  `;
@@ -1766,7 +1768,7 @@ function financeiroOpenEditor(item=null){
  if(item&&(!Number.isSafeInteger(item.version)||item.version<1))return;
  financeiroEditingId=item?.id??null;financeiroEditingVersion=item?.version??null;
  const select=document.getElementById("fin-account");select.replaceChildren(new Option("Não vinculada",""));
- for(const account of financeiroPlanAccounts.values())select.add(new Option(account.codigo+" · "+account.nome+" ("+account.tipo+")",account.id));
+ for(const account of financeiroPlanAccounts.values())if(!account.inativo||account.id===item?.planoContaId)select.add(new Option(account.codigo+" · "+account.nome+" ("+account.tipo+")",account.id));
  if(item?.planoContaId&&!financeiroPlanAccounts.has(item.planoContaId))select.add(new Option("Conta atual (identificador)",item.planoContaId));
  select.value=item?.planoContaId||"";
  document.getElementById("fin-type").value=item?.tipo||"Receber";
@@ -3385,7 +3387,7 @@ function appendTrashAction(wrap,cadastro,item,api,refresh,report){
  wrap.append(button,feedback);
 }
 
-const trashCatalogs=[["moradores","Moradores"],["fornecedores","Fornecedores"],["empregados","Empregados"],["estoque","Estoque"],["conselheiros","Conselheiros"],["contas_bancarias","Contas Bancárias / Caixa"],["formas_monetarias","Formas Monetárias"]];
+const trashCatalogs=[["moradores","Moradores"],["fornecedores","Fornecedores"],["empregados","Empregados"],["estoque","Estoque"],["conselheiros","Conselheiros"],["contas_bancarias","Contas Bancárias / Caixa"],["formas_monetarias","Formas Monetárias"],["plano_contas","Plano de Contas"]];
 let trashApi=null;
 window.addEventListener("bravo:session-ready",event=>{
  trashApi=event.detail?.api??null;

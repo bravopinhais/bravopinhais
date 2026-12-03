@@ -20,4 +20,5 @@ class PlanoContaInput(BaseModel):
 
 class PlanoConta(PlanoContaInput):
     id: str
+    inativo: bool = False
     version: int = Field(default=1, ge=1)

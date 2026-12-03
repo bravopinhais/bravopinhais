@@ -79,18 +79,18 @@ class PostgresPlanoContasRepository(_PostgresRepository):
 
     @staticmethod
     def _entity(row) -> PlanoConta | None:
-        return PlanoConta(id=row[0], codigo=row[1], nome=row[2], tipo=row[3], version=row[4]) if row else None
+        return PlanoConta(id=row[0], codigo=row[1], nome=row[2], tipo=row[3], version=row[4], inativo=row[5]) if row else None
 
     def list(self) -> list[PlanoConta]:
         rows = self._query(
-            f"SELECT {self._columns} FROM {self._table} ORDER BY codigo",
+            f"SELECT {self._columns}, inativado_em IS NOT NULL FROM {self._table} WHERE excluido_em IS NULL ORDER BY codigo",
             fetch="all",
         )
         return [self._entity(row) for row in rows]
 
     def get(self, item_id: str) -> PlanoConta | None:
         return self._entity(self._query(
-            f"SELECT {self._columns} FROM {self._table} WHERE id = %s",
+            f"SELECT {self._columns}, inativado_em IS NOT NULL FROM {self._table} WHERE id = %s AND excluido_em IS NULL",
             (item_id,), fetch="one",
         ))
 
@@ -153,12 +153,12 @@ class PostgresPlanoContasRepository(_PostgresRepository):
             try:
                 cursor.execute(
                     f"UPDATE {self._table} SET codigo = %s, nome = %s, tipo = %s, "
-                    "updated_at = now(), version = version + 1 WHERE id = %s AND version = %s",
+                    "updated_at = now(), version = version + 1 WHERE id = %s AND version = %s AND excluido_em IS NULL",
                     (item.codigo, item.nome, item.tipo, item.id, expected_version),
                 )
                 business_updated = cursor.rowcount == 1
                 if not business_updated:
-                    cursor.execute(f"SELECT version FROM {self._table} WHERE id = %s", (item.id,))
+                    cursor.execute(f"SELECT version FROM {self._table} WHERE id = %s AND excluido_em IS NULL", (item.id,))
                     existing = cursor.fetchone()
                     if existing is None:
                         raise HTTPException(status_code=404, detail="Conta não encontrada.")
@@ -192,7 +192,7 @@ class PostgresPlanoContasRepository(_PostgresRepository):
             cursor = connection.cursor()
             business_deleted = False
             try:
-                cursor.execute(f"DELETE FROM {self._table} WHERE id = %s", (item_id,))
+                cursor.execute(f"DELETE FROM {self._table} WHERE id = %s AND excluido_em IS NULL", (item_id,))
                 business_deleted = cursor.rowcount == 1
                 if not business_deleted:
                     raise HTTPException(status_code=404, detail="Conta não encontrada.")
@@ -217,7 +217,7 @@ class PostgresPlanoContasRepository(_PostgresRepository):
         try:
             changed = self._query(
                 f"UPDATE {self._table} SET codigo = %s, nome = %s, tipo = %s, "
-                "updated_at = now(), version = version + 1 WHERE id = %s",
+                "updated_at = now(), version = version + 1 WHERE id = %s AND excluido_em IS NULL",
                 (item.codigo, item.nome, item.tipo, item_id),
             )
         except Exception as exc:
@@ -245,7 +245,7 @@ class PostgresPlanoContasRepository(_PostgresRepository):
 
     def delete(self, item_id: str) -> None:
         try:
-            changed = self._query(f"DELETE FROM {self._table} WHERE id = %s", (item_id,))
+            changed = self._query(f"DELETE FROM {self._table} WHERE id = %s AND excluido_em IS NULL", (item_id,))
         except Exception as exc:
             if self._sqlstate(exc) == "23503":
                 raise HTTPException(
@@ -412,11 +412,13 @@ class PostgresFinanceiroRepository(_PostgresRepository):
                         raise HTTPException(status_code=404, detail="Título não encontrado.")
                     raise HTTPException(status_code=409, detail="O título foi alterado por outra operação. Recarregue os dados antes de tentar novamente.")
                 append(connection, event)
-            except BaseException:
+            except BaseException as exc:
                 try:
                     cursor.close()
                 except BaseException:
                     pass
+                if not updated and self._sqlstate(exc) == "23503":
+                    raise HTTPException(status_code=409, detail="A conta selecionada não está disponível para este lançamento.") from exc
                 raise
             else:
                 cursor.close()

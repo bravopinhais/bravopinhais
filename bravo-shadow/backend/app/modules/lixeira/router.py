@@ -3,6 +3,7 @@ from enum import StrEnum
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
+from psycopg.errors import CheckViolation
 
 from app.core.audit import AuditEvent
 from app.core.authentication import get_current_principal
@@ -21,6 +22,7 @@ class Cadastro(StrEnum):
     CONSELHEIROS = "conselheiros"
     CONTAS_BANCARIAS = "contas_bancarias"
     FORMAS_MONETARIAS = "formas_monetarias"
+    PLANO_CONTAS = "plano_contas"
 
 
 class Acao(StrEnum):
@@ -53,6 +55,7 @@ _NOMES = {
     Cadastro.CONSELHEIROS: "nome",
     Cadastro.CONTAS_BANCARIAS: "banco",
     Cadastro.FORMAS_MONETARIAS: "nome",
+    Cadastro.PLANO_CONTAS: "nome",
 }
 
 
@@ -126,12 +129,17 @@ def change_registration_state(
 
     with PostgresUnitOfWork(connection_factory) as uow:
         with uow.connection.cursor() as cursor:
-            cursor.execute(
-                f"UPDATE bravo_shadow.{cadastro.value} SET {change}, "
-                "updated_at = now(), version = version + 1 "
-                f"WHERE id = %s AND {condition}",
-                params,
-            )
+            try:
+                cursor.execute(
+                    f"UPDATE bravo_shadow.{cadastro.value} SET {change}, "
+                    "updated_at = now(), version = version + 1 "
+                    f"WHERE id = %s AND {condition}",
+                    params,
+                )
+            except CheckViolation as error:
+                if error.diag.constraint_name == "plano_contas_lixeira_sem_lancamentos":
+                    raise HTTPException(409, "Esta conta tem lançamentos vinculados. Você pode inativá-la.") from error
+                raise
             if cursor.rowcount != 1:
                 raise HTTPException(409, "Cadastro indisponível para esta ação. Atualize a lista.")
         audit.append_in_transaction(uow.connection, AuditEvent(
