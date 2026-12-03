@@ -513,12 +513,14 @@ function fornecedoresRenderRows(){
  tbody.replaceChildren();
  const term=(document.getElementById("for-search")?.value||"").trim().toLocaleLowerCase("pt-BR");
  const filtered=fornecedoresItems.filter(item=>!term||item.cnpj.toLocaleLowerCase("pt-BR").includes(term)||item.razaoSocial.toLocaleLowerCase("pt-BR").includes(term));
- if(!filtered.length){const row=document.createElement("tr"),cell=document.createElement("td");cell.colSpan=3;cell.className="empty-state";cell.textContent=fornecedoresItems.length?"Nenhum fornecedor corresponde à pesquisa.":"Nenhum fornecedor cadastrado.";row.append(cell);tbody.append(row);return;}
+ if(!filtered.length){const row=document.createElement("tr"),cell=document.createElement("td");cell.colSpan=4;cell.className="empty-state";cell.textContent=fornecedoresItems.length?"Nenhum fornecedor corresponde à pesquisa.":"Nenhum fornecedor cadastrado.";row.append(cell);tbody.append(row);return;}
  for(const item of filtered){
   const row=document.createElement("tr");
   for(const value of [item.cnpj,item.razaoSocial]){const cell=document.createElement("td");cell.textContent=value;row.append(cell);}
+  const state=document.createElement("td");state.textContent=item.inativo?"Inativo":"Ativo";row.append(state);
   const actions=document.createElement("td"),wrap=document.createElement("div");wrap.className="row-actions";
   if(fornecedoresCan("update")){const edit=document.createElement("button");edit.type="button";edit.className="action-btn";edit.textContent="Editar";edit.addEventListener("click",()=>fornecedoresStartEdit(item.id));wrap.append(edit);}
+  appendInactivationAction(wrap,"fornecedores",item,fornecedoresApiClient,fornecedoresLoad);
   appendTrashAction(wrap,"fornecedores",item,fornecedoresApiClient,fornecedoresLoad,fornecedoresSetStatus);
   actions.append(wrap);row.append(actions);tbody.append(row);
  }
@@ -592,7 +594,7 @@ function fornecedoresView(){
    <div class="field"><label for="for-search">CNPJ ou Razão Social</label><input id="for-search" name="busca" placeholder="Digite para localizar" disabled></div>
    <button type="button" id="for-search-clear" class="action-btn">Limpar</button>
   </div>
-  <div class="data-table-wrap"><table class="data-table record-cards" role="table"><caption>Fornecedores cadastrados</caption><thead><tr><th scope="col">CNPJ</th><th scope="col">Razão Social</th><th scope="col">Ações</th></tr></thead><tbody id="for-rows"><tr><td colspan="3" class="empty-state">Aguardando consulta autenticada. Nenhum fornecedor fictício será exibido.</td></tr></tbody></table></div>
+  <div class="data-table-wrap"><table class="data-table record-cards" role="table"><caption>Fornecedores cadastrados</caption><thead><tr><th scope="col">CNPJ</th><th scope="col">Razão Social</th><th scope="col">Situação</th><th scope="col">Ações</th></tr></thead><tbody id="for-rows"><tr><td colspan="4" class="empty-state">Aguardando consulta autenticada. Nenhum fornecedor fictício será exibido.</td></tr></tbody></table></div>
  </section>
  `;
  const form=document.getElementById("for-form");form.addEventListener("submit",fornecedoresSave);
@@ -1127,12 +1129,14 @@ function empregadosRenderRows(){
  tbody.replaceChildren();
  const term=(document.getElementById("emp-search")?.value||"").trim().toLocaleLowerCase("pt-BR");
  const filtered=empregadosItems.filter(item=>[item.nome,item.cargo,item.empresa].some(value=>(value||"").toLocaleLowerCase("pt-BR").includes(term)));
- if(!filtered.length){const row=document.createElement("tr"),cell=document.createElement("td");cell.colSpan=4;cell.className="empty-state";cell.textContent=empregadosItems.length?"Nenhum empregado corresponde à pesquisa.":"Nenhum empregado cadastrado.";row.append(cell);tbody.append(row);return;}
+ if(!filtered.length){const row=document.createElement("tr"),cell=document.createElement("td");cell.colSpan=5;cell.className="empty-state";cell.textContent=empregadosItems.length?"Nenhum empregado corresponde à pesquisa.":"Nenhum empregado cadastrado.";row.append(cell);tbody.append(row);return;}
  for(const item of filtered){
   const row=document.createElement("tr");
   for(const value of [item.nome,item.cargo,item.empresa||"—"]){const cell=document.createElement("td");cell.textContent=value;row.append(cell);}
+  const state=document.createElement("td");state.textContent=item.inativo?"Inativo":"Ativo";row.append(state);
   const actions=document.createElement("td"),wrap=document.createElement("div");wrap.className="row-actions";
   if(empregadosCan("update")){const edit=document.createElement("button");edit.type="button";edit.className="action-btn";edit.textContent="Editar";edit.addEventListener("click",()=>empregadosStartEdit(item.id));wrap.append(edit);}
+  appendInactivationAction(wrap,"empregados",item,empregadosApiClient,empregadosLoad);
   appendTrashAction(wrap,"empregados",item,empregadosApiClient,empregadosLoad,empregadosSetStatus);
   actions.append(wrap);row.append(actions);tbody.append(row);
  }
@@ -1213,7 +1217,7 @@ function empregadosView(){
    <div class="field"><label for="emp-search">Pesquisar</label><input id="emp-search" name="busca" placeholder="Nome, cargo ou empresa" disabled></div>
    <button type="button" id="emp-search-clear" class="action-btn">Limpar</button>
   </div>
-  <div class="data-table-wrap"><table class="data-table record-cards" role="table"><caption>Empregados cadastrados — dados pessoais minimizados</caption><thead><tr><th scope="col">Nome</th><th scope="col">Cargo</th><th scope="col">Empresa</th><th scope="col">Ações</th></tr></thead><tbody id="emp-rows"><tr><td colspan="4" class="empty-state">Aguardando consulta autenticada. Nenhum empregado fictício será exibido.</td></tr></tbody></table></div>
+  <div class="data-table-wrap"><table class="data-table record-cards" role="table"><caption>Empregados cadastrados — dados pessoais minimizados</caption><thead><tr><th scope="col">Nome</th><th scope="col">Cargo</th><th scope="col">Empresa</th><th scope="col">Situação</th><th scope="col">Ações</th></tr></thead><tbody id="emp-rows"><tr><td colspan="5" class="empty-state">Aguardando consulta autenticada. Nenhum empregado fictício será exibido.</td></tr></tbody></table></div>
  </section>
  `;
  const form=document.getElementById("emp-form");form.addEventListener("submit",empregadosSave);
@@ -1393,10 +1397,11 @@ function moradoresRenderRows(){
  moradoresRenderIndicators();
  for(const id of ["mor-export","mor-print"]){const el=document.getElementById(id);if(el)el.disabled=!moradoresCanExport();}
  const tbody=document.getElementById("mor-rows");if(!tbody)return;tbody.replaceChildren();
- if(!moradoresItems.length){const row=document.createElement("tr"),cell=document.createElement("td");cell.colSpan=6;cell.className="empty-state";cell.textContent=moradoresLoaded?"Nenhum morador encontrado para os filtros informados.":"Dados indisponíveis ou em carregamento.";row.append(cell);tbody.append(row);return;}
+ if(!moradoresItems.length){const row=document.createElement("tr"),cell=document.createElement("td");cell.colSpan=7;cell.className="empty-state";cell.textContent=moradoresLoaded?"Nenhum morador encontrado para os filtros informados.":"Dados indisponíveis ou em carregamento.";row.append(cell);tbody.append(row);return;}
  for(const item of moradoresItems){
   const row=document.createElement("tr");
   for(const value of [item.bloco,item.apartamento,item.nome,item.condicao||"Não informada",item.temPet===true?"Tem pet":item.temPet===false?"Sem pet informado":"Não informado"]){const cell=document.createElement("td");cell.textContent=value;row.append(cell);}
+  const state=document.createElement("td");state.textContent=item.inativo?"Inativo":"Ativo";row.append(state);
   const actions=document.createElement("td"),wrap=document.createElement("div");wrap.className="row-actions";
   if(moradoresCan("read")){
    const view=document.createElement("button");view.type="button";view.className="action-btn";view.textContent="Visualizar";
@@ -1404,6 +1409,7 @@ function moradoresRenderRows(){
   }
   if(moradoresCan("update")){const edit=document.createElement("button");edit.type="button";edit.className="action-btn";edit.textContent="Editar";edit.addEventListener("click",()=>void moradoresOpenDetail(item.id,false,edit));wrap.append(edit);}
   const feedback=document.createElement("span");feedback.className="mor-card-feedback api-status err";feedback.setAttribute("role","status");wrap.append(feedback);
+  appendInactivationAction(wrap,"moradores",item,moradoresApiClient,moradoresLoad);
   appendTrashAction(wrap,"moradores",item,moradoresApiClient,moradoresLoad,moradoresSetStatus);
   actions.append(wrap);row.append(actions);tbody.append(row);
  }
@@ -1549,7 +1555,7 @@ function moradoresView(){
    <div style="grid-column:1/-1;display:flex;justify-content:flex-end;gap:8px"><button type="button" id="mor-filter-clear" class="action-btn">Limpar filtros</button><button type="button" id="mor-filter-submit" class="action-btn primary" disabled>Pesquisar</button></div>
   </form>
   <div class="api-toolbar"><button type="button" id="mor-export" class="action-btn" disabled>Exportar CSV</button><button type="button" id="mor-print" class="action-btn" disabled>Imprimir / PDF</button></div>
-  <div class="data-table-wrap"><table class="data-table record-cards" role="table"><caption>Moradores por unidade — sem CPF/RG e contatos</caption><thead><tr><th scope="col">Bloco</th><th scope="col">Apartamento</th><th scope="col">Morador</th><th scope="col">Condição</th><th scope="col">Pet</th><th scope="col">Ações</th></tr></thead><tbody id="mor-rows"><tr><td colspan="6" class="empty-state">Aguardando consulta autenticada. Nenhum dado fictício será exibido.</td></tr></tbody></table></div>
+  <div class="data-table-wrap"><table class="data-table record-cards" role="table"><caption>Moradores por unidade — sem CPF/RG e contatos</caption><thead><tr><th scope="col">Bloco</th><th scope="col">Apartamento</th><th scope="col">Morador</th><th scope="col">Condição</th><th scope="col">Pet</th><th scope="col">Situação</th><th scope="col">Ações</th></tr></thead><tbody id="mor-rows"><tr><td colspan="7" class="empty-state">Aguardando consulta autenticada. Nenhum dado fictício será exibido.</td></tr></tbody></table></div>
   <p class="form-hint">Abra a ficha do morador para consultar os detalhes.</p>
  </section>
  <section class="panel" style="margin-top:16px">
@@ -3244,6 +3250,28 @@ function privacidadeView(){
 }
 
 
+
+
+function appendInactivationAction(wrap,cadastro,item,api,refresh){
+ if(!api||!hasBravoCapability(cadastro+":read")||!hasBravoCapability(cadastro+":update"))return;
+ const inactive=item.inativo===true;
+ const action=inactive?"reativar":"inativar";
+ const button=document.createElement("button");
+ button.type="button";button.className="action-btn";button.textContent=inactive?"Reativar":"Inativar";
+ const feedback=document.createElement("span");
+ feedback.setAttribute("role","status");feedback.className="api-status err";
+ button.addEventListener("click",async()=>{
+  if(button.disabled||!window.confirm((inactive?"Reativar":"Inativar")+" este cadastro?"))return;
+  button.disabled=true;feedback.textContent="";
+  try{
+   await api.post("/api/v1/lixeira/"+cadastro+"/"+encodeURIComponent(item.id)+"/"+action);
+   if(button.isConnected)await refresh(api);
+  }catch(error){
+   if(button.isConnected)feedback.textContent=error?.message||"Não foi possível alterar a situação.";
+  }finally{button.disabled=false;}
+ });
+ wrap.append(button,feedback);
+}
 
 function appendTrashAction(wrap,cadastro,item,api,refresh,report){
  if(!api||!hasBravoCapability(cadastro+":read")||!hasBravoCapability(cadastro+":delete"))return;

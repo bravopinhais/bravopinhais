@@ -65,7 +65,7 @@ def list_residents(
         if tem_pet is None or has_pet == tem_pet:
             summaries.append(MoradorResumo(
                 id=item.id, bloco=item.bloco, apartamento=item.apartamento,
-                nome=item.nome, condicao=item.condicao, temPet=has_pet,
+                nome=item.nome, condicao=item.condicao, temPet=has_pet, inativo=item.inativo,
             ))
     return summaries
 

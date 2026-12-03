@@ -69,7 +69,7 @@ class PostgresMoradoresRepository(_PostgresCadastroRepository):
             id=row[0], bloco=row[1], apartamento=row[2], nome=row[3],
             email=row[4], telefone=row[5], cpf=row[6], petNome=row[7],
             vagaGaragem=row[8], condicao=row[9] or "",
-            proprietarioNome=row[10] or "", proprietarioTel=row[11] or "",
+            proprietarioNome=row[10] or "", proprietarioTel=row[11] or "", inativo=row[12],
         )
 
     @staticmethod
@@ -82,14 +82,14 @@ class PostgresMoradoresRepository(_PostgresCadastroRepository):
 
     def list(self) -> list[Morador]:
         rows = self._query(
-            f"SELECT {self._columns} FROM {self._table} WHERE excluido_em IS NULL ORDER BY bloco, apartamento, nome, id",
+            f"SELECT {self._columns}, inativado_em IS NOT NULL FROM {self._table} WHERE excluido_em IS NULL ORDER BY bloco, apartamento, nome, id",
             fetch="all",
         )
         return [self._entity(row) for row in rows]
 
     def get(self, item_id: str) -> Morador | None:
         return self._entity(self._query(
-            f"SELECT {self._columns} FROM {self._table} WHERE id = %s AND excluido_em IS NULL",
+            f"SELECT {self._columns}, inativado_em IS NOT NULL FROM {self._table} WHERE id = %s AND excluido_em IS NULL",
             (item_id,), fetch="one",
         ))
 
@@ -146,7 +146,7 @@ class PostgresMoradoresRepository(_PostgresCadastroRepository):
                 # Serializa o lote com outros INSERT/UPDATE/DELETE da tabela.
                 cursor.execute("SET LOCAL lock_timeout = '5s'")
                 cursor.execute(f"LOCK TABLE {self._table} IN SHARE ROW EXCLUSIVE MODE")
-                cursor.execute(f"SELECT {self._columns} FROM {self._table}")
+                cursor.execute(f"SELECT {self._columns}, inativado_em IS NOT NULL FROM {self._table}")
                 existing = [self._entity(row) for row in cursor.fetchall()]
                 preview = preview_import(incoming, existing)
                 if preview["pendencias"]:
@@ -170,18 +170,18 @@ class PostgresFornecedoresRepository(_PostgresCadastroRepository):
 
     @staticmethod
     def _entity(row) -> Fornecedor | None:
-        return Fornecedor(id=row[0], cnpj=row[1], razaoSocial=row[2]) if row else None
+        return Fornecedor(id=row[0], cnpj=row[1], razaoSocial=row[2], inativo=row[3]) if row else None
 
     def list(self) -> list[Fornecedor]:
         rows = self._query(
-            f"SELECT {self._columns} FROM {self._table} WHERE excluido_em IS NULL ORDER BY razao_social, id",
+            f"SELECT {self._columns}, inativado_em IS NOT NULL FROM {self._table} WHERE excluido_em IS NULL ORDER BY razao_social, id",
             fetch="all",
         )
         return [self._entity(row) for row in rows]
 
     def get(self, item_id: str) -> Fornecedor | None:
         return self._entity(self._query(
-            f"SELECT {self._columns} FROM {self._table} WHERE id = %s AND excluido_em IS NULL",
+            f"SELECT {self._columns}, inativado_em IS NOT NULL FROM {self._table} WHERE id = %s AND excluido_em IS NULL",
             (item_id,), fetch="one",
         ))
 
@@ -238,7 +238,7 @@ class PostgresEmpregadosRepository(_PostgresCadastroRepository):
         return Empregado(
             id=row[0], nome=row[1], cargo=row[2], empresa=row[3],
             endereco=row[4], telefone=row[5],
-            contatoEmergenciaNome=row[6], contatoEmergenciaTel=row[7],
+            contatoEmergenciaNome=row[6], contatoEmergenciaTel=row[7], inativo=row[8],
         )
 
     @staticmethod
@@ -250,14 +250,14 @@ class PostgresEmpregadosRepository(_PostgresCadastroRepository):
 
     def list(self) -> list[Empregado]:
         rows = self._query(
-            f"SELECT {self._columns} FROM {self._table} WHERE excluido_em IS NULL ORDER BY nome, id",
+            f"SELECT {self._columns}, inativado_em IS NOT NULL FROM {self._table} WHERE excluido_em IS NULL ORDER BY nome, id",
             fetch="all",
         )
         return [self._entity(row) for row in rows]
 
     def get(self, item_id: str) -> Empregado | None:
         return self._entity(self._query(
-            f"SELECT {self._columns} FROM {self._table} WHERE id = %s AND excluido_em IS NULL",
+            f"SELECT {self._columns}, inativado_em IS NOT NULL FROM {self._table} WHERE id = %s AND excluido_em IS NULL",
             (item_id,), fetch="one",
         ))
 

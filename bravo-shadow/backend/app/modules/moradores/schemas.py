@@ -22,6 +22,7 @@ class MoradorInput(BaseModel):
 
 class Morador(MoradorInput):
     id: str
+    inativo: bool = False
 
 class MoradorImport(MoradorInput):
     bloco: str = "1"
@@ -34,6 +35,7 @@ class MoradorImportBatch(BaseModel):
 class MoradorResumo(BaseModel):
     """Campos mínimos para a tabela; documentos e contatos ficam fora da listagem."""
     id: str
+    inativo: bool = False
     bloco: str
     apartamento: str
     nome: str

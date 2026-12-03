@@ -12,3 +12,4 @@ class FornecedorInput(BaseModel):
 
 class Fornecedor(FornecedorInput):
     id: str
+    inativo: bool = False

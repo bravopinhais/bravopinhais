@@ -17,3 +17,4 @@ class EmpregadoInput(BaseModel):
 
 class Empregado(EmpregadoInput):
     id: str
+    inativo: bool = False
