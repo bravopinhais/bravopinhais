@@ -11,3 +11,4 @@ class MotivoAcertoInput(BaseModel):
 
 class MotivoAcerto(MotivoAcertoInput):
     id: str
+    inativo: bool = False
