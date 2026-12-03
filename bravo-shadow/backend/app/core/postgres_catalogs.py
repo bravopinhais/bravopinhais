@@ -130,18 +130,18 @@ class PostgresCategoriasRepository(_CatalogRepository):
 
     @staticmethod
     def _entity(row) -> Categoria | None:
-        return Categoria(id=row[0], nome=row[1]) if row else None
+        return Categoria(id=row[0], nome=row[1], inativo=row[2]) if row else None
 
     def list(self) -> list[Categoria]:
         rows = self._query(
-            f"SELECT id, nome FROM {self._table} ORDER BY nome, id",
+            f"SELECT id, nome, inativado_em IS NOT NULL FROM {self._table} ORDER BY nome, id",
             fetch="all",
         )
         return [self._entity(row) for row in rows]
 
     def get(self, item_id: str) -> Categoria | None:
         return self._entity(self._query(
-            f"SELECT id, nome FROM {self._table} WHERE id = %s",
+            f"SELECT id, nome, inativado_em IS NOT NULL FROM {self._table} WHERE id = %s",
             (item_id,), fetch="one",
         ))
 
@@ -166,6 +166,13 @@ class PostgresCategoriasRepository(_CatalogRepository):
     def replace_audited(self, item_id: str, item: Categoria, event, audit_sink) -> None:
         self._rename_named_catalog_audited(
             self._table, item_id, item.nome, event, audit_sink, missing_detail="Pasta não encontrada.",
+        )
+
+    def set_inactive_audited(self, item_id: str, inactive: bool, event, audit_sink) -> None:
+        self._execute_audited(
+            f"UPDATE {self._table} SET inativado_em = CASE WHEN %s THEN COALESCE(inativado_em, now()) ELSE NULL END, "
+            "updated_at = now(), version = version + 1 WHERE id = %s",
+            (inactive, item_id), event, audit_sink, missing_detail="Cadastro não encontrado.",
         )
 
     def add_audited(self, item_id: str, item: Categoria, event, audit_sink) -> None:
@@ -196,18 +203,18 @@ class PostgresMotivosAcertoRepository(_CatalogRepository):
 
     @staticmethod
     def _entity(row) -> MotivoAcerto | None:
-        return MotivoAcerto(id=row[0], nome=row[1]) if row else None
+        return MotivoAcerto(id=row[0], nome=row[1], inativo=row[2]) if row else None
 
     def list(self) -> list[MotivoAcerto]:
         rows = self._query(
-            f"SELECT id, nome FROM {self._table} ORDER BY nome, id",
+            f"SELECT id, nome, inativado_em IS NOT NULL FROM {self._table} ORDER BY nome, id",
             fetch="all",
         )
         return [self._entity(row) for row in rows]
 
     def get(self, item_id: str) -> MotivoAcerto | None:
         return self._entity(self._query(
-            f"SELECT id, nome FROM {self._table} WHERE id = %s",
+            f"SELECT id, nome, inativado_em IS NOT NULL FROM {self._table} WHERE id = %s",
             (item_id,), fetch="one",
         ))
 
@@ -232,6 +239,13 @@ class PostgresMotivosAcertoRepository(_CatalogRepository):
     def replace_audited(self, item_id: str, item: MotivoAcerto, event, audit_sink) -> None:
         self._rename_named_catalog_audited(
             self._table, item_id, item.nome, event, audit_sink, missing_detail="Motivo não encontrado.",
+        )
+
+    def set_inactive_audited(self, item_id: str, inactive: bool, event, audit_sink) -> None:
+        self._execute_audited(
+            f"UPDATE {self._table} SET inativado_em = CASE WHEN %s THEN COALESCE(inativado_em, now()) ELSE NULL END, "
+            "updated_at = now(), version = version + 1 WHERE id = %s",
+            (inactive, item_id), event, audit_sink, missing_detail="Cadastro não encontrado.",
         )
 
     def add_audited(self, item_id: str, item: MotivoAcerto, event, audit_sink) -> None:
