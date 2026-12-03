@@ -1421,7 +1421,20 @@ function estoqueView(){
  document.getElementById("est-scan-search").addEventListener("click",()=>void estoqueScan("est-search"));
  document.getElementById("est-form").addEventListener("submit",estoqueSave);
  document.getElementById("est-cancel").addEventListener("click",estoqueResetForm);
- for(const id of ["est-search","est-filter","est-sector-filter"]){document.getElementById(id).addEventListener("input",estoqueRenderRows);}
+ // Group rapid keystrokes; explicit filters and scanner changes remain immediate.
+ let stockFilterTimer=0;
+ const stockViewBody=document.getElementById("est-rows");
+ const refreshStockFilter=()=>{
+  clearTimeout(stockFilterTimer);
+  if(stockViewBody.isConnected&&moduloAtual==="estoque"&&estoqueCan("read"))estoqueRenderRows();
+ };
+ for(const id of ["est-search","est-sector-filter"]){
+  document.getElementById(id).addEventListener("input",()=>{
+   clearTimeout(stockFilterTimer);
+   stockFilterTimer=setTimeout(refreshStockFilter,180);
+  });
+ }
+ document.getElementById("est-filter").addEventListener("change",refreshStockFilter);
  estoqueApplyPermissions();
  if(estoqueApiClient)void estoqueLoad(estoqueApiClient);
 }
