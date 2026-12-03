@@ -942,3 +942,49 @@ def test_vistorias_modelos_preserve_stock(postgres_inventory_database):
                 assert not conn.execute("SELECT has_table_privilege(%s, %s, 'SELECT')", (role, "bravo_shadow." + table)).fetchone()[0]
         actions = {r[0] for r in conn.execute("SELECT action FROM bravo_shadow.audit_events WHERE entity_id IN (%s,%s)", (visit_id, model_id)).fetchall()}
         assert {"estoque:vistoria_create", "estoque:modelo_create", "estoque:modelo_update", "estoque:modelo_deactivate"} <= actions
+
+
+def test_stock_summary_and_private_photo_preserve_image(postgres_inventory_database):
+    import base64
+    import gzip
+    url = postgres_inventory_database
+    app = create_app(storage_backend="postgres", postgres_connection_factory=lambda: psycopg.connect(url))
+    client = TestClient(app)
+    base = "/api/v1/estoque"
+    assert client.get(base + "/resumo-produtos").status_code == 401
+    assert client.get(base + "/foto/unknown").status_code == 401
+    principal = AuthenticatedPrincipal("synthetic-photo", "photo@example.invalid", "Admin", "Ativo")
+    async def identity():
+        return principal
+    app.dependency_overrides[get_current_principal] = identity
+    encoded = base64.b64encode(gzip.compress(b"synthetic photo fixture")).decode("ascii")
+    payload = {"item": "Produto com foto", "quantidade": 7, "fotoNome": "produto.jpg",
+               "fotoCompactadaGzip": encoded, "fotoPath": ""}
+    created = client.post(base, json=payload)
+    assert created.status_code == 201, created.text
+    product_id = created.json()["id"]
+    summary = client.get(base + "/resumo-produtos")
+    assert summary.status_code == 200, summary.text
+    row = next(x for x in summary.json() if x["id"] == product_id)
+    assert row["temFotoCompactada"] is True
+    assert "fotoCompactadaGzip" not in row
+    assert row["quantidade"] == 7
+    assert encoded not in summary.text
+    photo = client.get(base + "/foto/" + product_id)
+    assert photo.status_code == 200, photo.text
+    assert photo.json() == {"id": product_id, "fotoNome": "produto.jpg",
+                            "fotoCompactadaGzip": encoded, "fotoPath": ""}
+    assert client.get(base + "/foto/missing").status_code == 404
+    # Mirror the client contract: read the existing image before changing metadata.
+    update = {**payload, **{k: v for k, v in photo.json().items() if k != "id"},
+              "item": "Produto revisado"}
+    edited = client.put(base + "/" + product_id, json=update)
+    assert edited.status_code == 200, edited.text
+    assert client.get(base + "/foto/" + product_id).json() == photo.json()
+    assert next(x for x in client.get(base).json() if x["id"] == product_id)["fotoCompactadaGzip"] == encoded
+    no_photo = client.post(base, json={"item": "Sem foto"})
+    assert no_photo.status_code == 201
+    rows = client.get(base + "/resumo-produtos").json()
+    assert next(x for x in rows if x["id"] == no_photo.json()["id"])["temFotoCompactada"] is False
+    app.dependency_overrides.clear()
+    assert client.get(base + "/foto/" + product_id).status_code == 401
