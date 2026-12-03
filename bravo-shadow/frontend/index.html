@@ -1164,12 +1164,33 @@ function estoqueChecklist(){
  else if(sectors.includes("Salão de Festas"))fields.sector.value="Salão de Festas";
  const now=new Date();fields.date.value=[now.getFullYear(),String(now.getMonth()+1).padStart(2,"0"),String(now.getDate()).padStart(2,"0")].join("-");
  const selected=()=>items.filter(i=>(i.setor||"Geral / Não definido")===fields.sector.value).sort((a,b)=>String(a.item).localeCompare(String(b.item),"pt-BR"));
- const preview=()=>{const div=dialog.querySelector("#est-checklist-preview");div.replaceChildren();const list=document.createElement("ul");for(const item of selected()){const li=document.createElement("li");li.textContent=item.item+" — "+item.quantidade+" "+(item.unidade||"un")+" | "+(item.etiqueta||"Sem código");list.append(li);}const title=document.createElement("strong");title.textContent=selected().length+" itens ativos";div.append(title,list);};
+ const checks=new Map();
+ const preview=()=>{
+  const div=dialog.querySelector("#est-checklist-preview");div.replaceChildren();
+  const products=selected(), title=document.createElement("strong");title.textContent=products.length+" itens ativos";div.append(title);
+  const toolbar=document.createElement("div");toolbar.style.cssText="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0";
+  const toggle=(label,checked)=>{const button=document.createElement("button");button.type="button";button.className="action-btn";button.textContent=label;button.onclick=()=>{for(const item of products)checks.get(item.id).include=checked;preview();};toolbar.append(button);};
+  toggle("Selecionar todos",true);toggle("Limpar seleção",false);div.append(toolbar);
+  for(const item of products){
+   if(!checks.has(item.id))checks.set(item.id,{include:true,quantity:"",status:"",notes:""});
+   const state=checks.get(item.id), card=document.createElement("div");card.style.cssText="border:1px solid var(--line,#475569);border-radius:12px;padding:12px;margin:8px 0";
+   const heading=document.createElement("label"),check=document.createElement("input");check.type="checkbox";check.checked=state.include;heading.style.cssText="display:flex;gap:8px;align-items:center;font-weight:700";heading.append(check,document.createTextNode(item.item+" | "+(item.etiqueta||"Sem código")));card.append(heading);
+   const expected=document.createElement("p");expected.textContent="Quantidade esperada: "+item.quantidade+" "+(item.unidade||"un");card.append(expected);
+   const details=document.createElement("div");details.style.cssText="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px";
+   const field=(name,input)=>{const wrap=document.createElement("label");wrap.className="field";wrap.append(document.createTextNode(name),input);details.append(wrap);};
+   const qty=document.createElement("input");qty.type="number";qty.min="0";qty.step="0.001";qty.value=state.quantity;qty.oninput=()=>state.quantity=qty.value;field("Quantidade conferida",qty);
+   const status=document.createElement("select");for(const value of ["","OK","Não utilizado","Faltando","Danificado"])status.add(new Option(value||"A conferir",value));status.value=state.status;status.onchange=()=>state.status=status.value;field("Situação",status);
+   const notes=document.createElement("input");notes.maxLength=300;notes.value=state.notes;notes.oninput=()=>state.notes=notes.value;field("Observações",notes);
+   const sync=()=>{state.include=check.checked;for(const input of [qty,status,notes])input.disabled=!state.include;};check.onchange=sync;sync();
+   card.append(details);div.append(card);
+  }
+ };
  fields.sector.addEventListener("change",preview);preview();
  dialog.querySelector("#est-checklist-close").onclick=()=>dialog.close();
  dialog.addEventListener("close",()=>dialog.remove(),{once:true});
  form.addEventListener("submit",event=>{
   event.preventDefault();if(!estoqueApiClient||!estoqueCan("read")){dialog.close();return;}
+  const chosen=selected().filter(item=>checks.get(item.id)?.include);if(!chosen.length){alert("Selecione pelo menos um produto.");return;}
   const win=window.open("","_blank");if(!win){estoqueSetStatus("Permita a abertura de janela para imprimir o checklist.","err");return;}
   win.opener=null;
   const doc=win.document;doc.title="SGCondo — Checklist de vistoria";
@@ -1179,7 +1200,7 @@ function estoqueChecklist(){
   for(const [label,key] of [["Setor","sector"],["Tipo de vistoria","moment"],["Data","date"],["Morador responsável","resident"],["Bloco / unidade","unit"],["Reserva / evento","event"]])add("p",label+": "+(fields[key].value||"________________________"));
   add("p","Confira as quantidades e marque a situação de cada item.");
   const table=doc.createElement("table"),head=table.createTHead().insertRow();for(const label of ["Nº","Item / código","Qtd. esperada","Qtd. conferida","Situação","Observações"])add("th",label,head);
-  const body=table.createTBody();selected().forEach((item,index)=>{const row=body.insertRow();for(const value of [String(index+1),String(item.item)+" | "+(item.etiqueta||"—"),String(item.quantidade)+" "+(item.unidade||"un"),"","☐ OK / ☐ Não utilizado / ☐ Faltando / ☐ Danificado",""])add("td",value,row);});doc.body.append(table);
+  const body=table.createTBody();chosen.forEach((item,index)=>{const row=body.insertRow(),state=checks.get(item.id);for(const value of [String(index+1),String(item.item)+" | "+(item.etiqueta||"—"),String(item.quantidade)+" "+(item.unidade||"un"),state.quantity,state.status||"☐ OK / ☐ Não utilizado / ☐ Faltando / ☐ Danificado",state.notes])add("td",value,row);});doc.body.append(table);
   add("h3","Observações gerais");add("p",fields.notes.value,doc.body).className="notes";
   const signs=doc.createElement("div");signs.className="sign";add("span","________________________ Morador responsável",signs);add("span","________________________ Responsável pela vistoria",signs);doc.body.append(signs);
   const print=add("button","Imprimir / Salvar como PDF");print.onclick=()=>win.print();
@@ -1217,7 +1238,7 @@ function estoqueView(){
   <p class="form-hint">Quantidades aceitam até três casas decimais; valor unitário, duas. A edição de saldo com histórico de movimentações é bloqueada pelo serviço. Fotos JPEG, PNG e WebP de até 10 MB são redimensionadas e compactadas antes de salvar. A foto anterior é mantida se não houver seleção de novo arquivo.</p>
  </section>
  <section class="panel" style="margin-top:16px">
-  <div class="api-toolbar"><div><strong style="font-size:13px">Visão geral do inventário</strong><div class="api-status">Indicadores dependem da consulta autenticada</div></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button id="est-checklist" class="action-btn" type="button" disabled>Checklist PDF</button><button id="est-export" class="action-btn" type="button" disabled>Exportar CSV</button><button id="est-labels" class="action-btn" type="button" disabled>Imprimir etiquetas</button></div></div>
+  <div class="api-toolbar"><div><strong style="font-size:13px">Visão geral do inventário</strong><div class="api-status">Indicadores dependem da consulta autenticada</div></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button id="est-checklist" class="action-btn" type="button" disabled>Checklist de vistoria</button><button id="est-export" class="action-btn" type="button" disabled>Exportar CSV</button><button id="est-labels" class="action-btn" type="button" disabled>Imprimir etiquetas</button></div></div>
   <details style="margin:12px 0"><summary style="cursor:pointer;font-weight:700">Alertas inteligentes de estoque</summary><div id="est-smart-alerts" aria-live="polite" style="font-size:12px"></div></details>
   <div class="stats-grid" style="margin:12px 0"><div class="stat-card"><span>Estoque adequado</span><strong id="est-count-ok">—</strong></div><div class="stat-card"><span>Estoque crítico</span><strong id="est-count-low">—</strong></div><div class="stat-card"><span>Estoque excedente</span><strong id="est-count-high">—</strong></div></div>
   <div class="api-form" style="grid-template-columns:repeat(3,minmax(0,1fr));align-items:end">
