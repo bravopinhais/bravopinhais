@@ -6,6 +6,8 @@ como dependência de identidade antes de autorizar operações.
 """
 import os
 from collections.abc import Callable, Mapping
+from functools import lru_cache
+from threading import local
 from typing import Any
 
 from fastapi import Depends, HTTPException, Request, status
@@ -24,18 +26,39 @@ def require_browser_session_request(request: Request) -> None:
         raise HTTPException(status_code=403, detail="Origem da sessão inválida.")
 
 
+_google_request_context = local()
+
+
+@lru_cache(maxsize=1)
+def _google_certificate_cache():
+    from cachecontrol.cache import DictCache
+
+    return DictCache()
+
+
+def _google_certificate_request():
+    # Sessões HTTP ficam por thread. Somente os certificados públicos são compartilhados.
+    if not hasattr(_google_request_context, "request"):
+        from cachecontrol import CacheControl
+        from google.auth.transport.requests import Request as GoogleRequest
+        from requests import Session
+
+        session = CacheControl(Session(), cache=_google_certificate_cache())
+        _google_request_context.request = GoogleRequest(session=session)
+    return _google_request_context.request
+
+
 def verify_google_id_token(token: str) -> Mapping[str, Any]:
     """Valida assinatura, emissor, audiência e expiração usando google-auth."""
     client_id = os.getenv("GOOGLE_CLIENT_ID", "").strip()
     if not client_id:
         raise RuntimeError("GOOGLE_CLIENT_ID não foi configurado.")
 
-    from google.auth.transport.requests import Request as GoogleRequest
     from google.oauth2 import id_token
 
     return id_token.verify_oauth2_token(
         token,
-        GoogleRequest(),
+        _google_certificate_request(),
         audience=client_id,
     )
 
