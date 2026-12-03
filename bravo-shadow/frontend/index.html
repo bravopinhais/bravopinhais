@@ -406,7 +406,7 @@ async function loadContasBancarias(api){
  try{
   const data=await api.get("/api/v1/contas-bancarias",{signal:contasBancariasRequestController.signal});
   if(sequence!==contasBancariasRequestSequence||moduloAtual!=="contas_bancarias")return;
-  if(!Array.isArray(data)||data.some(item=>!item||typeof item.id!=="string"||typeof item.banco!=="string"||item.banco.trim()===""||item.saldo===null||item.saldo===undefined||!Number.isFinite(Number(item.saldo))))throw new Error("A API retornou uma lista de contas bancárias inválida.");
+  if(!Array.isArray(data)||data.some(item=>!item||typeof item.id!=="string"||typeof item.banco!=="string"||item.banco.trim()===""||item.saldo===null||item.saldo===undefined||!Number.isFinite(Number(item.saldo))))throw new Error("Não foi possível carregar as contas bancárias.");
   contasBancariasItems=data;renderContasBancariasRows();
   status.textContent=data.length+" conta(s) carregada(s).";status.className="api-status ok";return true;
  }catch(error){
@@ -434,7 +434,7 @@ function contasBancariasView(){
  </section>
  <section class="panel" style="margin-top:16px">
   <div class="api-toolbar"><div><strong style="font-size:13px">Contas cadastradas</strong><div class="api-status">Saldos informados</div></div><span class="tag">Resumo cadastral</span></div>
-  <div class="data-table-wrap"><table class="data-table record-cards" role="table"><caption>Contas bancárias e saldos informados</caption><thead><tr><th scope="col">Banco / identificação</th><th scope="col">Saldo informado</th><th scope="col">Situação</th><th scope="col">Ações</th></tr></thead><tbody id="cb-rows"><tr><td colspan="4" class="empty-state">Aguardando consulta autorizada. Nenhuma conta fictícia é exibida.</td></tr></tbody></table></div>
+  <div class="data-table-wrap"><table class="data-table record-cards" role="table"><caption>Contas bancárias e saldos informados</caption><thead><tr><th scope="col">Banco / identificação</th><th scope="col">Saldo informado</th><th scope="col">Situação</th><th scope="col">Ações</th></tr></thead><tbody id="cb-rows"><tr><td colspan="4" class="empty-state">Aguardando carregamento das contas.</td></tr></tbody></table></div>
  </section>
  `;
  const dialog=document.getElementById("cb-editor");
@@ -518,8 +518,8 @@ async function councilLoad(api){
  try{
   const data=await api.get("/api/v1/conselheiros",{signal:councilRequestController.signal});
   if(sequence!==councilRequestSequence||moduloAtual!=="condominio")return;
-  if(!Array.isArray(data)||data.some(item=>!item||typeof item.id!=="string"||typeof item.nome!=="string"||typeof item.cargo!=="string"||typeof (item.BlocoAp??"")!=="string"||typeof (item.telefone??"")!=="string"))throw new Error("A API retornou uma lista de conselheiros inválida.");
-  councilItems=data;councilRenderRows();councilStatus(data.length+" integrante(s) carregado(s) · consulta autorizada","ok");
+  if(!Array.isArray(data)||data.some(item=>!item||typeof item.id!=="string"||typeof item.nome!=="string"||typeof item.cargo!=="string"||typeof (item.BlocoAp??"")!=="string"||typeof (item.telefone??"")!=="string"))throw new Error("Não foi possível carregar os conselheiros.");
+  councilItems=data;councilRenderRows();councilStatus(data.length+" integrante(s) carregado(s)","ok");
  }catch(error){
   if(error?.name==="AbortError"||sequence!==councilRequestSequence)return;
   councilItems=[];councilRenderRows();councilStatus(error?.status===403?"Seu perfil não tem permissão para esta ação.":error?.status===401?"Sessão expirada. Entre novamente.":(error?.message||"Não foi possível consultar o conselho."),"err");
@@ -566,8 +566,8 @@ async function condominioLoad(api){
  try{
   const data=await api.get("/api/v1/condominio",{signal:condominioRequestController.signal});
   if(sequence!==condominioRequestSequence||moduloAtual!=="condominio")return;
-  if(!data||typeof data!=="object"||Array.isArray(data)||condominioFields.some(([key])=>data[key]!==undefined&&data[key]!==null&&typeof data[key]!=="string"))throw new Error("A API retornou dados institucionais inválidos.");
-  condominioRecord=data;condominioRenderFields(data);condominioStatus("Dados institucionais carregados · consulta autorizada","ok");
+  if(!data||typeof data!=="object"||Array.isArray(data)||condominioFields.some(([key])=>data[key]!==undefined&&data[key]!==null&&typeof data[key]!=="string"))throw new Error("Não foi possível carregar os dados do condomínio.");
+  condominioRecord=data;condominioRenderFields(data);condominioStatus("Dados institucionais carregados","ok");
  }catch(error){
   if(error?.name==="AbortError"||sequence!==condominioRequestSequence)return;
   condominioRecord=null;condominioRenderFields({});
@@ -584,7 +584,7 @@ async function condominioSave(event){
  try{
   const updated=await condominioApiClient.put("/api/v1/condominio",data);
   if(moduloAtual!=="condominio")return;
-  if(!updated||typeof updated!=="object"||Array.isArray(updated)||condominioFields.some(([key])=>updated[key]!==undefined&&updated[key]!==null&&typeof updated[key]!=="string"))throw new Error("A API retornou dados atualizados inválidos.");
+  if(!updated||typeof updated!=="object"||Array.isArray(updated)||condominioFields.some(([key])=>updated[key]!==undefined&&updated[key]!==null&&typeof updated[key]!=="string"))throw new Error("Não foi possível confirmar os dados atualizados.");
   condominioRecord=updated;condominioSetEditing(false);condominioStatus("Cadastro institucional atualizado com sucesso.","ok");
  }catch(error){
   condominioStatus(error?.status===403?"A API negou a operação: permissão insuficiente.":error?.status===401?"Sessão expirada. Entre novamente.":(error?.message||"Não foi possível salvar o condomínio."),"err");
@@ -612,7 +612,7 @@ function condominioView(){
   </form>
  </details>
  <section class="panel" style="margin-top:16px">
-  <div class="api-toolbar"><div><strong style="font-size:13px">Corpo diretivo / Conselho</strong><div class="api-status" id="council-status" role="status" aria-live="polite">Aguardando consulta autorizada</div></div><span class="tag">Composição do conselho</span></div>
+  <div class="api-toolbar"><div><strong style="font-size:13px">Corpo diretivo / Conselho</strong><div class="api-status" id="council-status" role="status" aria-live="polite">Aguardando carregamento</div></div><span class="tag">Composição do conselho</span></div>
   <form class="api-form" id="council-form" style="grid-template-columns:repeat(2,minmax(0,1fr))">
    <div class="field"><label for="council-name">Nome</label><input id="council-name" name="nome" required maxlength="160" disabled></div>
    <div class="field"><label for="council-role">Cargo</label><input id="council-role" name="cargo" required maxlength="120" disabled></div>
@@ -684,13 +684,13 @@ async function fornecedoresLoad(api){
  try{
   const data=await api.get("/api/v1/fornecedores",{signal:fornecedoresRequestController.signal});
   if(sequence!==fornecedoresRequestSequence||moduloAtual!=="fornecedores")return false;
-  if(!Array.isArray(data)||data.some(item=>!item||typeof item.id!=="string"||typeof item.cnpj!=="string"||typeof item.razaoSocial!=="string"))throw new Error("A API retornou uma lista de fornecedores inválida.");
+  if(!Array.isArray(data)||data.some(item=>!item||typeof item.id!=="string"||typeof item.cnpj!=="string"||typeof item.razaoSocial!=="string"))throw new Error("Não foi possível carregar os fornecedores.");
   fornecedoresItems=data;fornecedoresRenderRows();
-  fornecedoresSetStatus(data.length+" fornecedor(es) carregado(s) · consulta autorizada","ok");return true;
+  fornecedoresSetStatus(data.length+" fornecedor(es) carregado(s)","ok");return true;
  }catch(error){
   if(error?.name==="AbortError"||sequence!==fornecedoresRequestSequence)return false;
   fornecedoresItems=[];fornecedoresRenderRows();
-  fornecedoresSetStatus(error?.status===403?"Seu perfil não tem permissão para esta ação.":error?.status===401?"Sessão expirada. Entre novamente.":error?.status===503?"Consulta indisponível no armazenamento configurado.":(error?.message||"Não foi possível consultar fornecedores."),"err");return false;
+  fornecedoresSetStatus(error?.status===403?"Seu perfil não tem permissão para esta ação.":error?.status===401?"Sessão expirada. Entre novamente.":error?.status===503?"Consulta temporariamente indisponível.":(error?.message||"Não foi possível consultar fornecedores."),"err");return false;
  }
 }
 async function fornecedoresSave(event){
@@ -1031,7 +1031,7 @@ async function estoqueLoad(api){
   const data=await api.get("/api/v1/estoque/resumo-produtos",{signal:estoqueRequestController.signal});
   if(sequence!==estoqueRequestSequence||moduloAtual!=="estoque")return;
   const fields=["id","item","etiqueta","marca","linha","fabricante","dataCadastro","setor","unidade","status","cor","fotoPath","fornecedor","origem","senhaCadeado"];
-  if(!Array.isArray(data)||data.some(item=>!item||fields.some(key=>typeof item[key]!=="string")||["quantidade","minimo","maximo","valorUnitario"].some(key=>!Number.isFinite(Number(item[key])))))throw new Error("A API retornou uma lista de produtos inválida.");
+  if(!Array.isArray(data)||data.some(item=>!item||fields.some(key=>typeof item[key]!=="string")||["quantidade","minimo","maximo","valorUnitario"].some(key=>!Number.isFinite(Number(item[key])))))throw new Error("Não foi possível carregar os produtos.");
   estoqueItems=data;estoqueRenderRows();estoqueSetStatus(data.length+" produto(s) carregado(s) · saldo e limites atualizados","ok");
  }catch(error){
   if(error?.name==="AbortError"||sequence!==estoqueRequestSequence)return;
@@ -1505,7 +1505,7 @@ async function empregadosLoad(api){
   const data=await api.get("/api/v1/empregados",{signal:empregadosRequestController.signal});
   if(sequence!==empregadosRequestSequence||moduloAtual!=="empregados")return;
   const fields=["id","nome","cargo","empresa","endereco","telefone","contatoEmergenciaNome","contatoEmergenciaTel"];
-  if(!Array.isArray(data)||data.some(item=>!item||fields.some(key=>typeof item[key]!=="string")))throw new Error("A API retornou uma lista de empregados inválida.");
+  if(!Array.isArray(data)||data.some(item=>!item||fields.some(key=>typeof item[key]!=="string")))throw new Error("Não foi possível carregar os empregados.");
   empregadosItems=data;empregadosRenderRows();
   empregadosSetStatus(data.length+" empregado(s) carregado(s) · dados pessoais exibidos somente no formulário de edição","ok");
  }catch(error){
@@ -1803,7 +1803,7 @@ async function moradoresOpenDetail(id,readOnly,trigger){
  try{
   const item=await moradoresApiClient.get("/api/v1/moradores/"+encodeURIComponent(id));
   if(detailSequence!==moradoresDetailSequence||moduloAtual!=="moradores")return;
-  if(!item||item.id!==id)throw new Error("A API retornou um cadastro inválido.");
+  if(!item||item.id!==id)throw new Error("Não foi possível abrir o cadastro.");
   moradorEditingId=id;
   moradorReadOnly=readOnly;
   const condition=document.getElementById("mor-condition");
@@ -1951,7 +1951,7 @@ function planoContasApplyPermissions(){
  const note=document.getElementById("pc-note");if(note)note.textContent=planoContasCan("read")?"O tipo da conta é preservado durante a edição para evitar reclassificação inadvertida de títulos históricos.":"Sua sessão não possui autorização para consultar o Plano de Contas.";
 }
 function planoContasValidate(items){
- if(!Array.isArray(items)||!items.every(item=>item&&typeof item.id==="string"&&item.id&&typeof item.codigo==="string"&&typeof item.nome==="string"&&["Receita","Despesa"].includes(item.tipo)&&Number.isInteger(item.version)&&item.version>0))throw new Error("A API retornou uma lista de contas inválida.");
+ if(!Array.isArray(items)||!items.every(item=>item&&typeof item.id==="string"&&item.id&&typeof item.codigo==="string"&&typeof item.nome==="string"&&["Receita","Despesa"].includes(item.tipo)&&Number.isInteger(item.version)&&item.version>0))throw new Error("Não foi possível carregar as contas.");
  return items;
 }
 function renderPlanoContasRows(){
@@ -1975,7 +1975,7 @@ function renderPlanoContasRows(){
 async function loadPlanoContas(api=planoContasApiClient){
  if(!api||!planoContasCan("read"))return;
  planoContasRequestController?.abort();const controller=new AbortController();planoContasRequestController=controller;const sequence=++planoContasRequestSequence;
- planoContasStatus("Consultando contas com a permissão plano_contas:read…");
+ planoContasStatus("Carregando contas…");
  try{
   const data=planoContasValidate(await api.get("/api/v1/plano-contas",{signal:controller.signal}));
   if(sequence!==planoContasRequestSequence||controller.signal.aborted||moduloAtual!=="plano_contas")return;
@@ -1983,7 +1983,7 @@ async function loadPlanoContas(api=planoContasApiClient){
  }catch(error){
   if(error?.name==="AbortError"||sequence!==planoContasRequestSequence)return;
   planoContasAccounts=[];renderPlanoContasRows();
-  planoContasStatus(error?.status===403?"A conta autenticada não possui a capacidade plano_contas:read.":error?.status===401?"Sessão não autorizada ou expirada. Entre novamente.":(error?.message||"Não foi possível consultar o Plano de Contas."),"err");
+  planoContasStatus(error?.status===403?"Seu perfil não possui permissão para consultar o plano de contas.":error?.status===401?"Sessão não autorizada ou expirada. Entre novamente.":(error?.message||"Não foi possível consultar o Plano de Contas."),"err");
  }finally{if(planoContasRequestController===controller)planoContasRequestController=null;planoContasApplyPermissions();}
 }
 function planoContasResetForm(){
@@ -2035,7 +2035,7 @@ function planoContasView(){
  <section class="panel" style="margin-top:16px">
   <div class="api-toolbar"><div><strong style="font-size:13px">Contas cadastradas</strong><div class="form-hint">Consulta protegida · plano_contas:read</div></div><button type="button" id="pc-refresh" class="action-btn" disabled>Atualizar</button></div>
   <div class="api-toolbar"><div class="field" style="flex:1"><label for="pc-search">Pesquisar código ou nome</label><input id="pc-search" type="search" placeholder="Pesquisar conta" disabled></div><div class="field"><label for="pc-filter-type">Tipo de conta</label><select id="pc-filter-type" disabled><option value="">Todos</option><option value="Receita">Receita</option><option value="Despesa">Despesa</option></select></div></div>
-  <div class="data-table-wrap"><table class="data-table record-cards" role="table"><caption>Plano de Contas</caption><thead><tr><th scope="col">Código</th><th scope="col">Nome da conta</th><th scope="col">Tipo</th><th scope="col">Situação</th><th scope="col">Ações</th></tr></thead><tbody id="pc-rows"><tr><td colspan="5" class="empty-state">Aguardando consulta autorizada. Nenhuma conta de exemplo será exibida.</td></tr></tbody></table></div>
+  <div class="data-table-wrap"><table class="data-table record-cards" role="table"><caption>Plano de Contas</caption><thead><tr><th scope="col">Código</th><th scope="col">Nome da conta</th><th scope="col">Tipo</th><th scope="col">Situação</th><th scope="col">Ações</th></tr></thead><tbody id="pc-rows"><tr><td colspan="5" class="empty-state">Aguardando carregamento das contas.</td></tr></tbody></table></div>
   <p id="pc-note" class="form-hint" role="note"></p>
  </section>
  `;
@@ -2337,7 +2337,7 @@ async function loadFinanceiroTitles(api){
   if(sequence!==financeiroRequestSequence||moduloAtual!=="financeiro")return;
   if(titlesResult.status==="rejected")throw titlesResult.reason;
   const data=titlesResult.value;
-  if(!Array.isArray(data)||data.some(item=>!item||typeof item.id!=="string"||typeof item.historico!=="string"||typeof item.planoContaId!=="string"||!["Receber","Pagar"].includes(item.tipo)||typeof item.valor!=="number"||!Number.isFinite(item.valor)||!Number.isSafeInteger(item.version)||item.version<1))throw new Error("A API retornou uma lista financeira inválida.");
+  if(!Array.isArray(data)||data.some(item=>!item||typeof item.id!=="string"||typeof item.historico!=="string"||typeof item.planoContaId!=="string"||!["Receber","Pagar"].includes(item.tipo)||typeof item.valor!=="number"||!Number.isFinite(item.valor)||!Number.isSafeInteger(item.version)||item.version<1))throw new Error("Não foi possível carregar os títulos financeiros.");
   financeiroTitles=data;
   financeiroPlanAccounts=new Map();financeiroPlanAccountsStatus="unavailable";
   if(accountsResult.status==="fulfilled"){
@@ -2378,7 +2378,7 @@ async function loadFinanceiroTitles(api){
   if(filterButton)filterButton.disabled=true;
   const accountFilter=document.getElementById("fin-filter-account");if(accountFilter)accountFilter.disabled=true;
   const message=error?.status===403
-   ?"A conta autenticada não possui a capacidade financeiro:read."
+   ?"Seu perfil não possui permissão para consultar o financeiro."
    :error?.status===401
     ?"Sessão não autorizada ou expirada. Entre novamente."
     :(error?.message||"Não foi possível consultar os títulos financeiros.");
@@ -2549,7 +2549,7 @@ async function loadDashboardSummary(api){
  try{
   const data=await api.get("/api/v1/dashboard/resumo",{signal:dashboardRequestController.signal});
   if(sequence!==dashboardRequestSequence||moduloAtual!=="dashboard")return;
-  if(!data||typeof data!=="object")throw new Error("A API retornou um resumo inválido.");
+  if(!data||typeof data!=="object")throw new Error("Não foi possível carregar os indicadores.");
   const values={
    total_titulos_receber:formatDashboardCount(data.total_titulos_receber),
    total_titulos_pagar:formatDashboardCount(data.total_titulos_pagar),
@@ -2576,7 +2576,7 @@ async function loadDashboardSummary(api){
  }catch(error){
   if(error?.name==="AbortError"||sequence!==dashboardRequestSequence)return;
   const message=error?.status===403
-   ?"A conta autenticada não possui a capacidade dashboard:read."
+   ?"Seu perfil não possui permissão para consultar os indicadores."
    :error?.status===401
     ?"Sessão não autorizada ou expirada. Entre novamente."
     :(error?.message||"Não foi possível consultar o Dashboard.");
@@ -2686,7 +2686,7 @@ async function loadFormasMonetarias(api){
  try{
   const data=await api.get("/api/v1/formas-monetarias",{signal:formasMonetariasRequestController.signal});
   if(sequence!==formasMonetariasRequestSequence||moduloAtual!=="formas_monetarias")return;
-  if(!Array.isArray(data)||data.some(item=>!item||typeof item.id!=="string"||typeof item.nome!=="string"||item.nome.trim()===""||item.multaPct===null||item.multaPct===undefined||!Number.isFinite(Number(item.multaPct))||Number(item.multaPct)<0||Number(item.multaPct)>100))throw new Error("A API retornou uma lista de formas monetárias inválida.");
+  if(!Array.isArray(data)||data.some(item=>!item||typeof item.id!=="string"||typeof item.nome!=="string"||item.nome.trim()===""||item.multaPct===null||item.multaPct===undefined||!Number.isFinite(Number(item.multaPct))||Number(item.multaPct)<0||Number(item.multaPct)>100))throw new Error("Não foi possível carregar as formas monetárias.");
   formasMonetariasItems=data;renderFormasMonetariasRows();
   status.textContent=data.length+" forma(s) monetária(s) carregada(s).";status.className="api-status ok";return true;
  }catch(error){
@@ -2714,7 +2714,7 @@ function formasView(){
  </section>
  <section class="panel" style="margin-top:16px">
   <div class="api-toolbar"><div><strong style="font-size:13px">Formas monetárias cadastradas</strong><div class="api-status">Percentuais cadastrados</div></div><span class="tag">Resumo cadastral</span></div>
-  <div class="data-table-wrap"><table class="data-table record-cards" role="table"><caption>Formas monetárias cadastradas</caption><thead><tr><th scope="col">Forma monetária</th><th scope="col">Multa (%)</th><th scope="col">Situação</th><th scope="col">Ações</th></tr></thead><tbody id="formas-rows"><tr><td colspan="4" class="empty-state">Aguardando consulta autorizada. Nenhuma conta fictícia é exibida.</td></tr></tbody></table></div>
+  <div class="data-table-wrap"><table class="data-table record-cards" role="table"><caption>Formas monetárias cadastradas</caption><thead><tr><th scope="col">Forma monetária</th><th scope="col">Multa (%)</th><th scope="col">Situação</th><th scope="col">Ações</th></tr></thead><tbody id="formas-rows"><tr><td colspan="4" class="empty-state">Aguardando carregamento das contas.</td></tr></tbody></table></div>
  </section>
  `;
  const dialog=document.getElementById("fm-editor");
@@ -2763,7 +2763,7 @@ function usuariosApplyPermissions(){
  const note=document.getElementById("usr-note");if(note)note.textContent=read?"Somente Admin possui capacidades de administração de usuários. O e-mail de vínculo Google é imutável; novos cadastros começam como Operador/Ativo.":"Sua sessão não possui autorização para consultar usuários.";
 }
 function usuariosValidateList(items){
- if(!Array.isArray(items)||!items.every(u=>u&&typeof u.id==="string"&&u.id&&typeof u.email==="string"&&typeof u.nome==="string"&&typeof u.loja==="string"&&typeof u.cargo==="string"&&["Admin","Operador"].includes(u.perfil)&&["Ativo","Inativo"].includes(u.status)))throw new Error("A API retornou uma lista de usuários inválida.");
+ if(!Array.isArray(items)||!items.every(u=>u&&typeof u.id==="string"&&u.id&&typeof u.email==="string"&&typeof u.nome==="string"&&typeof u.loja==="string"&&typeof u.cargo==="string"&&["Admin","Operador"].includes(u.perfil)&&["Ativo","Inativo"].includes(u.status)))throw new Error("Não foi possível carregar os usuários.");
  return items;
 }
 function usuariosRenderRows(){
@@ -2824,7 +2824,7 @@ async function usuariosLoad(api=usuariosApiClient){
  }catch(error){
   if(controller.signal.aborted||sequence!==usuariosSequence)return;
   usuariosItems=[];usuariosRenderRows();
-  usuariosStatus(error?.status===403?"A API negou a consulta.":error?.status===401?"Sessão expirada. Entre novamente.":error?.status===503?"Consulta indisponível no armazenamento configurado.":(error?.message||"Não foi possível consultar usuários."),"err");
+  usuariosStatus(error?.status===403?"Acesso não autorizado.":error?.status===401?"Sessão expirada. Entre novamente.":error?.status===503?"Consulta temporariamente indisponível.":(error?.message||"Não foi possível consultar usuários."),"err");
  }finally{if(usuariosController===controller)usuariosController=null;usuariosApplyPermissions();}
 }
 function usuariosResetForm(){
@@ -2933,7 +2933,7 @@ function buildComprasConsumoQuery(form){
  return params.toString();
 }
 function renderComprasConsumoReport(report){
- if(!report||typeof report!=="object"||!report.kpis||!Array.isArray(report.evolucaoMensal)||!Array.isArray(report.produtos))throw new Error("A API retornou um relatório em formato inesperado.");
+ if(!report||typeof report!=="object"||!report.kpis||!Array.isArray(report.evolucaoMensal)||!Array.isArray(report.produtos))throw new Error("Não foi possível carregar o relatório.");
  const status=document.getElementById("cc-status");
  if(status)status.textContent="Relatório atualizado · "+(report.dataInicio||"início disponível")+" a "+(report.dataFim||"data atual");
  const metrics=document.getElementById("cc-metrics");
@@ -2963,14 +2963,14 @@ function comprasConsumoApplyPermissions(){
 function comprasConsumoClearReport(){
  comprasConsumoLastReport=null;
  const metrics=document.getElementById("cc-metrics");
- if(metrics)metrics.innerHTML=["Compras","Consumo","Perdas / ajustes","Produtos em alerta"].map(label=>'<article class="metric"><div class="metric-label">'+label+'</div><div class="metric-value">—</div><div class="metric-foot">Aguardando consulta autorizada</div></article>').join("");
+ if(metrics)metrics.innerHTML=["Compras","Consumo","Perdas / ajustes","Produtos em alerta"].map(label=>'<article class="metric"><div class="metric-label">'+label+'</div><div class="metric-value">—</div><div class="metric-foot">Aguardando carregamento</div></article>').join("");
  const monthly=document.getElementById("cc-monthly-rows"),products=document.getElementById("cc-product-rows");
- if(monthly)monthly.innerHTML='<tr><td colspan="5" class="empty-state">Aguardando consulta autorizada.</td></tr>';
- if(products)products.innerHTML='<tr><td colspan="9" class="empty-state">Aguardando consulta autorizada.</td></tr>';
+ if(monthly)monthly.innerHTML='<tr><td colspan="5" class="empty-state">Aguardando carregamento.</td></tr>';
+ if(products)products.innerHTML='<tr><td colspan="9" class="empty-state">Aguardando carregamento.</td></tr>';
 }
 function comprasConsumoValidateReport(report){
  const numeric=["compras","consumo","perdasAjustes","valorComprado","valorConsumido"];
- if(!report||typeof report!=="object"||!report.kpis||!Array.isArray(report.evolucaoMensal)||!Array.isArray(report.produtos))throw new Error("A API retornou um relatório em formato inesperado.");
+ if(!report||typeof report!=="object"||!report.kpis||!Array.isArray(report.evolucaoMensal)||!Array.isArray(report.produtos))throw new Error("Não foi possível carregar o relatório.");
  if(!numeric.every(key=>Number.isFinite(Number(report.kpis[key])))||!Number.isInteger(Number(report.kpis.produtosEmAlerta)))throw new Error("Os indicadores do relatório são inválidos.");
  if(!report.evolucaoMensal.every(row=>row&&typeof row.mes==="string"&&["quantidadeComprada","quantidadeConsumida","valorComprado","valorConsumido"].every(key=>Number.isFinite(Number(row[key])))))throw new Error("A evolução mensal retornada é inválida.");
  const fields=["produtoId","produto","etiqueta","marca","setor","unidade","situacao"],values=["compras","outrasEntradas","consumo","perdasAjustes","diferenca","estoqueAtual","mediaMensal","valorComprado","valorConsumido"];
@@ -3037,7 +3037,7 @@ function comprasConsumoView(){
    <article class="metric"><div class="metric-label">Produtos em alerta</div><div class="metric-value">—</div><div class="metric-foot">Reposição ou cobertura baixa</div></article>
   </div>
   <div class="section-head"><h2>Evolução mensal</h2><span>Até 12 meses</span></div>
-  <div class="data-table-wrap"><table class="data-table"><caption>Evolução mensal de compras e consumo</caption><thead><tr><th scope="col">Mês</th><th scope="col">Compras</th><th scope="col">Consumo</th><th scope="col">Valor comprado</th><th scope="col">Valor consumido</th></tr></thead><tbody id="cc-monthly-rows"><tr><td colspan="5" class="empty-state">Aguardando consulta autorizada.</td></tr></tbody></table></div>
+  <div class="data-table-wrap"><table class="data-table"><caption>Evolução mensal de compras e consumo</caption><thead><tr><th scope="col">Mês</th><th scope="col">Compras</th><th scope="col">Consumo</th><th scope="col">Valor comprado</th><th scope="col">Valor consumido</th></tr></thead><tbody id="cc-monthly-rows"><tr><td colspan="5" class="empty-state">Aguardando carregamento.</td></tr></tbody></table></div>
   <div class="section-head"><h2>Detalhamento por produto</h2><span>Saldo, diferença e cobertura</span></div>
   <div class="data-table-wrap"><table class="data-table"><caption>Compras e consumo por produto</caption><thead><tr><th scope="col">Produto</th><th scope="col">Setor</th><th scope="col">Compras</th><th scope="col">Consumo</th><th scope="col">Perdas</th><th scope="col">Diferença</th><th scope="col">Estoque</th><th scope="col">Cobertura</th><th scope="col">Situação</th></tr></thead><tbody id="cc-product-rows"><tr><td colspan="9" class="empty-state">Os produtos serão exibidos após autenticação e consulta à API.</td></tr></tbody></table></div>
  </section>`;
@@ -3077,7 +3077,7 @@ function configuracoesRenderRows(){
 }
 function configuracoesValidateList(data){
  const expected=new Set(["dashboard","condominio","plano_contas","financeiro","formas_monetarias","contas_bancarias","relatorios","moradores","fornecedores","empregados","estoque","acerto_estoque","compras_consumo","categorias","documentos","configuracoes","usuarios"]);
- if(!Array.isArray(data)||data.length!==expected.size||data.some(item=>!item||typeof item.chave!=="string"||!expected.has(item.chave)||typeof item.nome!=="string"||typeof item.grupo!=="string"||typeof item.ativo!=="boolean"))throw new Error("A API retornou um catálogo de módulos inválido.");
+ if(!Array.isArray(data)||data.length!==expected.size||data.some(item=>!item||typeof item.chave!=="string"||!expected.has(item.chave)||typeof item.nome!=="string"||typeof item.grupo!=="string"||typeof item.ativo!=="boolean"))throw new Error("Não foi possível carregar as configurações.");
  return data;
 }
 async function configuracoesLoad(api){
@@ -3087,7 +3087,7 @@ async function configuracoesLoad(api){
  try{
   const data=configuracoesValidateList(await api.get("/api/v1/configuracoes/modulos",{signal:configuracoesController.signal}));
   if(sequence!==configuracoesSequence||moduloAtual!=="configuracoes")return;
-  configuracoesItems=data;configuracoesRenderRows();configuracoesStatus(data.length+" módulos carregados · consulta autorizada","ok");
+  configuracoesItems=data;configuracoesRenderRows();configuracoesStatus(data.length+" módulos carregados","ok");
  }catch(error){
   if(error?.name==="AbortError"||sequence!==configuracoesSequence)return;
   configuracoesItems=[];configuracoesRenderRows();
@@ -3103,7 +3103,7 @@ async function configuracoesSetModule(key,enabled){
  configuracoesSaving.add(key);configuracoesRenderRows();configuracoesStatus("Salvando estado de "+item.nome+"…");
  try{
   const updated=await configuracoesApiClient.patch("/api/v1/configuracoes/modulos/"+encodeURIComponent(key),{ativo:enabled});
-  if(!updated||updated.chave!==key||typeof updated.ativo!=="boolean")throw new Error("A API retornou o estado atualizado em formato inválido.");
+  if(!updated||updated.chave!==key||typeof updated.ativo!=="boolean")throw new Error("Não foi possível confirmar a alteração.");
   configuracoesItems=configuracoesItems.map(entry=>entry.chave===key?updated:entry);
   configuracoesStatus(item.nome+" "+(updated.ativo?"ativado":"desativado")+".","ok");
  }catch(error){
@@ -3329,18 +3329,18 @@ async function catalogLoad(api){
  ];
  await Promise.all(tasks.map(async([key,path,tbody,statusId])=>{
   if(!catalogCan(key,"read")){if(key==="categorias")categoriesItems=[];else reasonsItems=[];catalogRenderRows(tbody,[],"Seu perfil não possui permissão de consulta.");catalogStatus(statusId,"Acesso não autorizado para "+key+".","err");return;}
-  catalogStatus(statusId,"Consultando cadastro autorizado…");
+  catalogStatus(statusId,"Carregando cadastros…");
   try{
    const data=await api.get(path,{signal:catalogController.signal});
    if(sequence!==catalogSequence||moduloAtual!=="categorias")return;
-   if(!Array.isArray(data)||data.some(item=>!item||typeof item.id!=="string"||typeof item.nome!=="string"||!item.nome.trim()))throw new Error("A API retornou uma lista inválida.");
+   if(!Array.isArray(data)||data.some(item=>!item||typeof item.id!=="string"||typeof item.nome!=="string"||!item.nome.trim()))throw new Error("Não foi possível carregar os registros.");
    if(key==="categorias")categoriesItems=data;else reasonsItems=data;
    catalogRenderRows(tbody,data,"Nenhum registro cadastrado.");catalogStatus(statusId,data.length+" registro(s) carregado(s).","ok");
   }catch(error){
    if(error?.name==="AbortError"||sequence!==catalogSequence)return;
    if(key==="categorias")categoriesItems=[];else reasonsItems=[];
    catalogRenderRows(tbody,[],"Não foi possível carregar os registros.");
-   catalogStatus(statusId,error?.status===403?"Acesso negado pela API.":error?.status===401?"Sessão expirada.":(error?.message||"Falha na consulta."),"err");
+   catalogStatus(statusId,error?.status===403?"Acesso não autorizado.":error?.status===401?"Sessão expirada.":(error?.message||"Falha na consulta."),"err");
   }
  }));
 }
@@ -3360,21 +3360,21 @@ function pastasView(){
  const view=document.getElementById("view");
  view.innerHTML=`<section class="panel">
   <div class="api-toolbar"><div><strong style="font-size:13px">Pastas, categorias e motivos de estoque</strong><div class="api-status">Cadastros independentes · permissões próprias</div></div><span class="tag">Cadastros de apoio</span></div>
-  <div class="notice" style="margin:16px 0 18px"><div class="notice-icon">▤</div><div><strong>Organização de documentos e inventário</strong><p>As categorias organizam documentos; os motivos classificam entradas e saídas do estoque. Cada lista usa sua própria capacidade de leitura e cadastro.</p></div></div>
+  <div class="notice" style="margin:16px 0 18px"><div class="notice-icon">▤</div><div><strong>Organização de documentos e inventário</strong><p>As categorias organizam documentos; os motivos classificam entradas e saídas do estoque. O acesso segue as permissões do seu perfil.</p></div></div>
   <div class="section-head"><h2>Pastas e categorias</h2><span>Documentos</span></div>
   <form class="api-form" id="pastas-category-form">
    <div class="field"><label for="pastas-category-name">Nome da pasta / categoria</label><input id="pastas-category-name" name="nome" maxlength="120" required placeholder="Nome da categoria" disabled></div>
    <button id="pastas-category-save" class="action-btn primary" type="submit" disabled>Cadastrar pasta</button>
   </form>
-  <div class="api-status" id="pastas-category-status" role="status" aria-live="polite">Aguardando consulta autorizada.</div>
-  <div class="data-table-wrap"><table class="data-table record-cards" role="table"><caption>Pastas e categorias cadastradas</caption><thead><tr><th scope="col">Nome</th></tr></thead><tbody id="pastas-category-rows"><tr><td class="empty-state">Aguardando consulta autorizada à API de categorias.</td></tr></tbody></table></div>
+  <div class="api-status" id="pastas-category-status" role="status" aria-live="polite">Aguardando carregamento.</div>
+  <div class="data-table-wrap"><table class="data-table record-cards" role="table"><caption>Pastas e categorias cadastradas</caption><thead><tr><th scope="col">Nome</th></tr></thead><tbody id="pastas-category-rows"><tr><td class="empty-state">Aguardando carregamento das categorias.</td></tr></tbody></table></div>
   <div class="section-head"><h2>Motivos de acerto de estoque</h2><span>Entradas e saídas</span></div>
   <form class="api-form" id="pastas-reason-form">
    <div class="field"><label for="pastas-reason-name">Nome do motivo</label><input id="pastas-reason-name" name="nome" maxlength="120" required placeholder="Compra, consumo, perda ou avaria" disabled></div>
    <button id="pastas-reason-save" class="action-btn primary" type="submit" disabled>Cadastrar motivo</button>
   </form>
-  <div class="api-status" id="pastas-reason-status" role="status" aria-live="polite">Aguardando consulta autorizada.</div>
-  <div class="data-table-wrap"><table class="data-table record-cards" role="table"><caption>Motivos de acerto cadastrados</caption><thead><tr><th scope="col">Nome</th></tr></thead><tbody id="pastas-reason-rows"><tr><td class="empty-state">Aguardando consulta autorizada à API de motivos de estoque.</td></tr></tbody></table></div>
+  <div class="api-status" id="pastas-reason-status" role="status" aria-live="polite">Aguardando carregamento.</div>
+  <div class="data-table-wrap"><table class="data-table record-cards" role="table"><caption>Motivos de acerto cadastrados</caption><thead><tr><th scope="col">Nome</th></tr></thead><tbody id="pastas-reason-rows"><tr><td class="empty-state">Aguardando carregamento dos motivos.</td></tr></tbody></table></div>
   
  </section>`;
  document.getElementById("pastas-category-form")?.addEventListener("submit",event=>{event.preventDefault();void catalogCreate("categorias","/api/v1/categorias","pastas-category-name","pastas-category-status");});
@@ -3404,7 +3404,7 @@ async function loadDre(api){
   const data=await api.get("/api/v1/relatorios/dre",{signal:relatoriosRequestController.signal});
   if(sequence!==relatoriosRequestSequence||moduloAtual!=="relatorios")return;
   const validList=value=>Array.isArray(value)&&value.every(item=>item&&typeof item.codigo==="string"&&typeof item.nome==="string"&&Number.isFinite(Number(item.valor))&&Number.isFinite(Number(item.participacao_pct)));
-  if(!data||typeof data!=="object"||!validList(data.receitas)||!validList(data.despesas)||!["valor_receber","valor_pagar","diferenca_titulos"].every(key=>Number.isFinite(Number(data[key]))))throw new Error("A API retornou um demonstrativo inválido.");
+  if(!data||typeof data!=="object"||!validList(data.receitas)||!validList(data.despesas)||!["valor_receber","valor_pagar","diferenca_titulos"].every(key=>Number.isFinite(Number(data[key]))))throw new Error("Não foi possível carregar o demonstrativo.");
   document.getElementById("dre-revenue-total").textContent=dreCurrency(data.valor_receber);
   document.getElementById("dre-expense-total").textContent=dreCurrency(data.valor_pagar);
   document.getElementById("dre-result-total").textContent=dreCurrency(data.diferenca_titulos);
@@ -3418,7 +3418,7 @@ async function loadDre(api){
  }catch(error){
   if(error?.name==="AbortError"||sequence!==relatoriosRequestSequence)return;
   renderDreUnavailable("Consulta indisponível. Nenhum total foi presumido.");
-  status.textContent=error?.status===403?"A conta autenticada não possui a capacidade relatorios:read.":error?.status===401?"Sessão não autorizada ou expirada. Entre novamente.":(error?.message||"Não foi possível consultar a DRE.");status.className="api-status err";
+  status.textContent=error?.status===403?"Seu perfil não possui permissão para consultar os relatórios.":error?.status===401?"Sessão não autorizada ou expirada. Entre novamente.":(error?.message||"Não foi possível consultar a DRE.");status.className="api-status err";
  }
 }
 function relatoriosView(){
@@ -3432,7 +3432,7 @@ function relatoriosView(){
   <div class="table-wrap" tabindex="0" role="region" aria-label="Contas a receber"><table><thead><tr><th>Código</th><th>Conta</th><th>Tipo cadastrado</th><th>Valor</th><th>Participação</th></tr></thead><tbody id="dre-revenue-rows"><tr><td colspan="5" class="empty-state">Aguardando dados financeiros autorizados.</td></tr></tbody></table></div>
   <div class="section-head" style="margin-top:24px"><h2>Despesas por conta</h2><span>Classificação pelo título</span></div>
   <div class="table-wrap" tabindex="0" role="region" aria-label="Contas a pagar"><table><thead><tr><th>Código</th><th>Conta</th><th>Tipo cadastrado</th><th>Valor</th><th>Participação</th></tr></thead><tbody id="dre-expense-rows"><tr><td colspan="5" class="empty-state">Aguardando dados financeiros autorizados.</td></tr></tbody></table></div>
-  <div class="notice" style="margin-top:16px"><div class="notice-icon">ⓘ</div><div><strong>Critério e limites do relatório</strong><p id="dre-criteria">Aguardando consulta autorizada.</p><p id="dre-unlinked">Títulos sem conta serão mantidos nos totais gerais e informados separadamente.</p><p>O contrato financeiro atual não contém datas de competência, vencimento, liquidação ou cancelamento. Por isso, filtros por período, realizado versus previsto, inadimplência e conciliação bancária não estão disponíveis nesta versão.</p></div></div>
+  <div class="notice" style="margin-top:16px"><div class="notice-icon">ⓘ</div><div><strong>Critério e limites do relatório</strong><p id="dre-criteria">Aguardando carregamento.</p><p id="dre-unlinked">Títulos sem conta serão mantidos nos totais gerais e informados separadamente.</p><p>O contrato financeiro atual não contém datas de competência, vencimento, liquidação ou cancelamento. Por isso, filtros por período, realizado versus previsto, inadimplência e conciliação bancária não estão disponíveis nesta versão.</p></div></div>
  </section>`;
 }
 window.addEventListener("bravo:session-ready",event=>{const api=event.detail?.api;if(!api||typeof api.get!=="function")return;relatoriosApiClient=api;if(moduloAtual==="relatorios")void loadDre(api);});
@@ -3821,7 +3821,7 @@ function openModule(id){
   document.getElementById("breadcrumb").textContent=item.name;
   document.getElementById("page-title").textContent=item.title;
   document.getElementById("page-subtitle").textContent=item.desc;
-  document.getElementById("view").innerHTML='<section class="panel module-view" role="alert"><div><div class="big-icon">⛨</div><span class="eyebrow">Acesso restrito</span><h2>Permissão de consulta não concedida</h2><p>Seu perfil Bravo não possui a capacidade necessária para visualizar este módulo. Solicite a revisão do acesso a um administrador.</p><span class="tag">Acesso negado · sem consulta à API</span></div></section>';
+  document.getElementById("view").innerHTML='<section class="panel module-view" role="alert"><div><div class="big-icon">⛨</div><span class="eyebrow">Acesso restrito</span><h2>Permissão de consulta não concedida</h2><p>Seu perfil não possui permissão para visualizar este módulo. Solicite a revisão do acesso a um administrador.</p><span class="tag">Acesso restrito</span></div></section>';
   return;
  }
  moduloAtual=id;
