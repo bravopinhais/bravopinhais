@@ -384,6 +384,7 @@ function renderContasBancariasRows(){
    edit.addEventListener("click",()=>{
     const dialog=document.getElementById("cb-editor"),form=document.getElementById("cb-form");
     if(dialog.open)return;
+    document.getElementById("cb-title").textContent="Editar conta";
     form.dataset.id=item.id;
     form.elements.banco.value=item.banco;form.elements.saldo.value=item.saldo;
     document.getElementById("cb-editor-status").textContent="";
@@ -421,6 +422,7 @@ function contasBancariasView(){
  view.innerHTML=`<section class="panel">
   <div class="api-toolbar"><div><strong style="font-size:13px">Contas Bancárias / Caixa</strong><div class="api-status" id="cb-status" role="status" aria-live="polite">Aguardando acesso</div></div><span class="tag">Cadastro de contas</span></div>
   <div class="notice" style="margin:14px 0 18px"><div class="notice-icon">▣</div><div><strong>Cadastro e saldo informado</strong><p>O saldo é informado manualmente.</p></div></div>
+  <button type="button" class="action-btn primary" id="cb-new" ${hasBravoCapability("contas_bancarias:create")?"":"hidden"}>Nova conta</button>
   <dialog class="panel mor-details-dialog" id="cb-editor" aria-labelledby="cb-title"><h2 id="cb-title">Editar conta</h2>
   <form class="api-form" id="cb-form" style="grid-template-columns:repeat(2,minmax(0,1fr))">
    <div class="field"><label for="cb-bank">Banco / identificação</label><input id="cb-bank" name="banco" maxlength="200" placeholder="Nome do banco ou caixa" required></div>
@@ -438,17 +440,27 @@ function contasBancariasView(){
  const form=document.getElementById("cb-form");
  const submit=form.querySelector('[type="submit"]');
  const cancel=document.getElementById("cb-cancel");
+ document.getElementById("cb-new").addEventListener("click",()=>{
+  if(dialog.open||!hasBravoCapability("contas_bancarias:create"))return;
+  delete form.dataset.id;
+  form.reset();
+  document.getElementById("cb-title").textContent="Nova conta";
+  document.getElementById("cb-editor-status").textContent="";
+  dialog.showModal();
+ });
  cancel.addEventListener("click",()=>dialog.close());
  dialog.addEventListener("cancel",event=>{if(submit.disabled)event.preventDefault();});
  form.addEventListener("submit",async event=>{
   event.preventDefault();
   const api=contasBancariasApiClient;
-  if(!api||!hasBravoCapability("contas_bancarias:update")||submit.disabled||!form.dataset.id)return;
+  const id=form.dataset.id;
+  if(!api||!hasBravoCapability("contas_bancarias:"+(id?"update":"create"))||submit.disabled)return;
   const status=document.getElementById("cb-editor-status");
   submit.disabled=true;cancel.disabled=true;status.textContent="Salvando…";
   try{
-   await api.put("/api/v1/contas-bancarias/"+encodeURIComponent(form.dataset.id),
-     {banco:form.elements.banco.value.trim(),saldo:form.elements.saldo.value});
+   const payload={banco:form.elements.banco.value.trim(),saldo:form.elements.saldo.value};
+   if(id)await api.put("/api/v1/contas-bancarias/"+encodeURIComponent(id),payload);
+   else await api.post("/api/v1/contas-bancarias",payload);
    if(dialog.isConnected&&api===contasBancariasApiClient){
     dialog.close();await loadContasBancarias(api);
    }
@@ -2422,6 +2434,7 @@ function renderFormasMonetariasRows(){
    edit.addEventListener("click",()=>{
     const dialog=document.getElementById("fm-editor"),form=document.getElementById("fm-form");
     if(dialog.open)return;
+    document.getElementById("fm-title").textContent="Editar forma monetária";
     form.dataset.id=item.id;
     form.elements.nome.value=item.nome;form.elements.multaPct.value=item.multaPct;
     document.getElementById("fm-editor-status").textContent="";
@@ -2459,6 +2472,7 @@ function formasView(){
  view.innerHTML=`<section class="panel">
   <div class="api-toolbar"><div><strong style="font-size:13px">Formas Monetárias</strong><div class="api-status" id="fm-status" role="status" aria-live="polite">Aguardando acesso</div></div><span class="tag">Cadastro de formas monetárias</span></div>
   <div class="notice" style="margin:14px 0 18px"><div class="notice-icon">▣</div><div><strong>Formas de pagamento</strong><p>Consulte os nomes e percentuais de multa cadastrados.</p></div></div>
+  <button type="button" class="action-btn primary" id="fm-new" ${hasBravoCapability("formas_monetarias:create")?"":"hidden"}>Nova forma monetária</button>
   <dialog class="panel mor-details-dialog" id="fm-editor" aria-labelledby="fm-title"><h2 id="fm-title">Editar forma monetária</h2>
   <form class="api-form" id="fm-form" style="grid-template-columns:repeat(2,minmax(0,1fr))">
    <div class="field"><label for="fm-bank">Forma monetária</label><input id="fm-bank" name="nome" maxlength="200" placeholder="Nome da forma monetária" required></div>
@@ -2476,17 +2490,27 @@ function formasView(){
  const form=document.getElementById("fm-form");
  const submit=form.querySelector('[type="submit"]');
  const cancel=document.getElementById("fm-cancel");
+ document.getElementById("fm-new").addEventListener("click",()=>{
+  if(dialog.open||!hasBravoCapability("formas_monetarias:create"))return;
+  delete form.dataset.id;
+  form.reset();
+  document.getElementById("fm-title").textContent="Nova forma monetária";
+  document.getElementById("fm-editor-status").textContent="";
+  dialog.showModal();
+ });
  cancel.addEventListener("click",()=>dialog.close());
  dialog.addEventListener("cancel",event=>{if(submit.disabled)event.preventDefault();});
  form.addEventListener("submit",async event=>{
   event.preventDefault();
   const api=formasMonetariasApiClient;
-  if(!api||!hasBravoCapability("formas_monetarias:update")||submit.disabled||!form.dataset.id)return;
+  const id=form.dataset.id;
+  if(!api||!hasBravoCapability("formas_monetarias:"+(id?"update":"create"))||submit.disabled)return;
   const status=document.getElementById("fm-editor-status");
   submit.disabled=true;cancel.disabled=true;status.textContent="Salvando…";
   try{
-   await api.put("/api/v1/formas-monetarias/"+encodeURIComponent(form.dataset.id),
-     {nome:form.elements.nome.value.trim(),multaPct:Number(form.elements.multaPct.value)});
+   const payload={nome:form.elements.nome.value.trim(),multaPct:Number(form.elements.multaPct.value)};
+   if(id)await api.put("/api/v1/formas-monetarias/"+encodeURIComponent(id),payload);
+   else await api.post("/api/v1/formas-monetarias",payload);
    if(dialog.isConnected&&api===formasMonetariasApiClient){
     dialog.close();await loadFormasMonetarias(api);
    }
