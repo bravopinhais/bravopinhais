@@ -133,6 +133,12 @@ class PostgresCategoriasRepository(_CatalogRepository):
         if not changed:
             raise HTTPException(status_code=404, detail="Pasta não encontrada.")
 
+    def replace_audited(self, item_id: str, item: Categoria, event, audit_sink) -> None:
+        self._execute_audited(
+            f"UPDATE {self._table} SET nome = %s, updated_at = now(), version = version + 1 WHERE id = %s",
+            (item.nome, item_id), event, audit_sink, missing_detail="Pasta não encontrada.",
+        )
+
     def add_audited(self, item_id: str, item: Categoria, event, audit_sink) -> None:
         self._insert_named_catalog_audited(
             self._table, item_id, item.nome, event, audit_sink,
@@ -193,6 +199,12 @@ class PostgresMotivosAcertoRepository(_CatalogRepository):
         )
         if not changed:
             raise HTTPException(status_code=404, detail="Motivo não encontrado.")
+
+    def replace_audited(self, item_id: str, item: MotivoAcerto, event, audit_sink) -> None:
+        self._execute_audited(
+            f"UPDATE {self._table} SET nome = %s, updated_at = now(), version = version + 1 WHERE id = %s",
+            (item.nome, item_id), event, audit_sink, missing_detail="Motivo não encontrado.",
+        )
 
     def add_audited(self, item_id: str, item: MotivoAcerto, event, audit_sink) -> None:
         self._insert_named_catalog_audited(
