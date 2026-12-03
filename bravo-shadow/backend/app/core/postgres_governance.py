@@ -121,18 +121,18 @@ class PostgresConselheirosRepository(_GovernanceRepository):
 
     @staticmethod
     def _entity(row) -> Conselheiro | None:
-        return Conselheiro(id=row[0], nome=row[1], cargo=row[2], BlocoAp=row[3], telefone=row[4]) if row else None
+        return Conselheiro(id=row[0], nome=row[1], cargo=row[2], BlocoAp=row[3], telefone=row[4], inativo=row[5]) if row else None
 
     def list(self) -> list[Conselheiro]:
         rows = self._query(
-            f"SELECT {self._columns} FROM {self._table} ORDER BY nome, id",
+            f"SELECT {self._columns}, inativado_em IS NOT NULL FROM {self._table} WHERE excluido_em IS NULL ORDER BY nome, id",
             fetch="all",
         )
         return [self._entity(row) for row in rows]
 
     def get(self, item_id: str) -> Conselheiro | None:
         return self._entity(self._query(
-            f"SELECT {self._columns} FROM {self._table} WHERE id = %s",
+            f"SELECT {self._columns}, inativado_em IS NOT NULL FROM {self._table} WHERE id = %s AND excluido_em IS NULL",
             (item_id,), fetch="one",
         ))
 
@@ -149,7 +149,7 @@ class PostgresConselheirosRepository(_GovernanceRepository):
     def replace(self, item_id: str, item: Conselheiro) -> None:
         changed = self._query(
             f"UPDATE {self._table} SET nome = %s, cargo = %s, \"BlocoAp\" = %s, "
-            "telefone = %s, updated_at = now(), version = version + 1 WHERE id = %s",
+            "telefone = %s, updated_at = now(), version = version + 1 WHERE id = %s AND excluido_em IS NULL",
             (item.nome, item.cargo, item.BlocoAp, item.telefone, item_id),
         )
         if not changed:
@@ -166,18 +166,18 @@ class PostgresConselheirosRepository(_GovernanceRepository):
     def replace_audited(self, item_id: str, item: Conselheiro, event: AuditEvent, audit_sink) -> None:
         self._execute_audited(
             f"UPDATE {self._table} SET nome = %s, cargo = %s, \"BlocoAp\" = %s, "
-            "telefone = %s, updated_at = now(), version = version + 1 WHERE id = %s",
+            "telefone = %s, updated_at = now(), version = version + 1 WHERE id = %s AND excluido_em IS NULL",
             (item.nome, item.cargo, item.BlocoAp, item.telefone, item_id),
             event, audit_sink, missing_detail="Conselheiro não encontrado.",
         )
 
     def delete_audited(self, item_id: str, event: AuditEvent, audit_sink) -> None:
         self._execute_audited(
-            f"DELETE FROM {self._table} WHERE id = %s", (item_id,),
+            f"DELETE FROM {self._table} WHERE id = %s AND excluido_em IS NULL", (item_id,),
             event, audit_sink, missing_detail="Conselheiro não encontrado.",
         )
 
     def delete(self, item_id: str) -> None:
-        changed = self._query(f"DELETE FROM {self._table} WHERE id = %s", (item_id,))
+        changed = self._query(f"DELETE FROM {self._table} WHERE id = %s AND excluido_em IS NULL", (item_id,))
         if not changed:
             raise HTTPException(status_code=404, detail="Conselheiro não encontrado.")

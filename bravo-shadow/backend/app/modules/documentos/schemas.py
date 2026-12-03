@@ -119,3 +119,26 @@ class DocumentoResumo(BaseModel):
     categoriaId: str | None = None
     titulo: str
     nomeArquivo: str
+    inativo: bool = False
+
+
+class DocumentoMetadataInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    pasta: str = Field(min_length=1, max_length=120)
+    categoriaId: str | None = Field(default=None, max_length=100)
+    titulo: str = Field(min_length=1, max_length=200)
+
+    @field_validator("pasta", "titulo", "categoriaId", mode="before")
+    @classmethod
+    def normalize_metadata(cls, value):
+        if isinstance(value, str):
+            if any(ord(char) < 32 or ord(char) == 127 for char in value):
+                raise ValueError("Metadados não podem conter caracteres de controle.")
+            return value.strip()
+        return value
+
+    @field_validator("categoriaId")
+    @classmethod
+    def normalize_category(cls, value):
+        return value or None

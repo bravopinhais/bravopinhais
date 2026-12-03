@@ -14,3 +14,4 @@ class ConselheiroInput(BaseModel):
 
 class Conselheiro(ConselheiroInput):
     id: str
+    inativo: bool = False

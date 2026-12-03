@@ -1,9 +1,12 @@
+import os
+
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 
 from app.core.authorization import AuthenticatedPrincipal, require_capability_dependency
 from app.core.audit import AuditEvent
 from .schemas import Morador, MoradorInput, MoradorImportBatch, MoradorResumo
 from .service import MoradoresService
+from .import_validation import preview_import
 
 router = APIRouter(prefix="/api/v1/moradores", tags=["Moradores"])
 
@@ -50,10 +53,35 @@ def list_residents(
     request: Request,
     bloco: str | None = None,
     busca: str | None = None,
+    condicao: str | None = None,
+    tem_pet: bool | None = None,
     actor: AuthenticatedPrincipal = Depends(require_capability_dependency("moradores:read")),
 ) -> list[MoradorResumo]:
     audit_resident_read(request, actor, "list")
-    return [MoradorResumo(id=item.id, bloco=item.bloco, apartamento=item.apartamento, nome=item.nome) for item in get_service(request).list(bloco=bloco, busca=busca)]
+    items = get_service(request).list(bloco=bloco, busca=busca, condicao=condicao)
+    summaries = []
+    for item in items:
+        has_pet = bool(item.petNome.strip())
+        if tem_pet is None or has_pet == tem_pet:
+            summaries.append(MoradorResumo(
+                id=item.id, bloco=item.bloco, apartamento=item.apartamento,
+                nome=item.nome, condicao=item.condicao, temPet=has_pet, inativo=item.inativo,
+            ))
+    return summaries
+
+
+@router.get("/exclusao/status")
+def resident_delete_status(
+    request: Request,
+    actor: AuthenticatedPrincipal = Depends(require_capability_dependency("moradores:read")),
+):
+    service = get_service(request)
+    return {"habilitada": (
+        os.environ.get("BRAVO_ENABLE_RESIDENT_DELETE", "").strip() == "1"
+        and service.audit_sink is not None
+        and callable(getattr(service.audit_sink, "append_in_transaction", None))
+        and callable(getattr(service.repository, "delete_audited", None))
+    )}
 
 
 @router.get("/{item_id}", response_model=Morador)
@@ -91,7 +119,35 @@ def delete_resident(
     item_id: str,
     actor: AuthenticatedPrincipal = Depends(require_capability_dependency("moradores:delete")),
 ) -> None:
-    get_service(request).delete(item_id, actor=actor, request_id=getattr(request.state, 'request_id', None))
+    service = get_service(request)
+    if getattr(request.app.state, "storage_backend", None) == "postgres" and (
+        os.environ.get("BRAVO_ENABLE_RESIDENT_DELETE", "").strip() != "1"
+        or service.audit_sink is None
+        or not callable(getattr(service.audit_sink, "append_in_transaction", None))
+    ):
+        raise HTTPException(status_code=503, detail="Exclusão física não habilitada.")
+    service.delete(item_id, actor=actor, request_id=getattr(request.state, 'request_id', None))
+
+
+@router.post("/importar/previa")
+def preview_resident_import(
+    request: Request,
+    batch: MoradorImportBatch,
+    actor: AuthenticatedPrincipal = Depends(require_capability_dependency("moradores:import")),
+    reader: AuthenticatedPrincipal = Depends(require_capability_dependency("moradores:read")),
+):
+    if len(batch.moradores) > 500:
+        raise HTTPException(status_code=422, detail="Limite de 500 cadastros por lote.")
+    audit_resident_read(request, reader, "list")
+    service = get_service(request)
+    result = preview_import(batch.moradores, service.list())
+    result["gravacao_habilitada"] = (
+        os.environ.get("BRAVO_ENABLE_RESIDENT_BATCH_IMPORT", "").strip() == "1"
+        and service.audit_sink is not None
+        and callable(getattr(service.audit_sink, "append_in_transaction", None))
+        and callable(getattr(service.repository, "import_batch_audited", None))
+    )
+    return result
 
 
 @router.post("/importar", status_code=status.HTTP_200_OK)
@@ -99,5 +155,7 @@ def import_residents(
     request: Request,
     batch: MoradorImportBatch,
     actor: AuthenticatedPrincipal = Depends(require_capability_dependency("moradores:import")),
+    creator: AuthenticatedPrincipal = Depends(require_capability_dependency("moradores:create")),
+    reader: AuthenticatedPrincipal = Depends(require_capability_dependency("moradores:read")),
 ) -> dict[str, int]:
     return {"importados": get_service(request).import_batch(batch, actor=actor, request_id=getattr(request.state, 'request_id', None))}

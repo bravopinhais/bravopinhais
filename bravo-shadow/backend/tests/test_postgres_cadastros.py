@@ -65,6 +65,7 @@ def test_moradores_repository_maps_sensitive_and_optional_fields():
     connection = Connection(row=(
         "mor_1", "A", "101", "Ana", "ana@example.test",
         "11999990000", "00000000000", "Luna", "12",
+        "Inquilino", "Proprietário Exemplo", "11999991111",
     ))
     repository = PostgresMoradoresRepository(factory(connection))
 
@@ -74,6 +75,7 @@ def test_moradores_repository_maps_sensitive_and_optional_fields():
         id="mor_1", bloco="A", apartamento="101", nome="Ana",
         email="ana@example.test", telefone="11999990000",
         cpf="00000000000", petNome="Luna", vagaGaragem="12",
+        condicao="Inquilino", proprietarioNome="Proprietário Exemplo", proprietarioTel="11999991111",
     )
     assert "cpf" in connection.calls[0][0]
     assert connection.commits == 1

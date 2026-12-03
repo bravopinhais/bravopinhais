@@ -43,7 +43,7 @@ class PostgresEstoqueRepository(_InventoryPostgresBase):
     _columns = (
         "id, item, quantidade, minimo, maximo, etiqueta, foto_nome, "
         "foto_compactada_gzip, marca, linha, fabricante, data_cadastro, "
-        "setor, unidade, valor_unitario, status, cor, foto_path"
+        "setor, unidade, valor_unitario, status, cor, foto_path, fornecedor, origem, senha_cadeado"
     )
 
     @staticmethod
@@ -58,18 +58,19 @@ class PostgresEstoqueRepository(_InventoryPostgresBase):
             fabricante=row[10], dataCadastro=registered,
             setor=row[12], unidade=row[13], valorUnitario=row[14],
             status=row[15], cor=row[16], fotoPath=row[17],
+            fornecedor=row[18], origem=row[19], senhaCadeado=row[20],
         )
 
     def list(self) -> list[EstoqueItem]:
         rows = self._query(
-            f"SELECT {self._columns} FROM {self._table} ORDER BY created_at, id",
+            f"SELECT {self._columns} FROM {self._table} WHERE excluido_em IS NULL ORDER BY created_at, id",
             fetch="all",
         )
         return [self._entity(row) for row in rows]
 
     def get(self, item_id: str) -> EstoqueItem | None:
         return self._entity(self._query(
-            f"SELECT {self._columns} FROM {self._table} WHERE id = %s",
+            f"SELECT {self._columns} FROM {self._table} WHERE id = %s AND excluido_em IS NULL",
             (item_id,), fetch="one",
         ))
 
@@ -83,6 +84,7 @@ class PostgresEstoqueRepository(_InventoryPostgresBase):
             item.fotoNome, item.fotoCompactadaGzip, item.marca, item.linha,
             item.fabricante, item.dataCadastro or None, item.setor, item.unidade,
             item.valorUnitario, item.status, item.cor, item.fotoPath,
+            item.fornecedor, item.origem, item.senhaCadeado,
         )
 
     def add(self, item_id: str, item: EstoqueItem) -> None:
@@ -90,10 +92,33 @@ class PostgresEstoqueRepository(_InventoryPostgresBase):
             f"INSERT INTO {self._table} "
             "(id, item, quantidade, minimo, maximo, etiqueta, foto_nome, "
             "foto_compactada_gzip, marca, linha, fabricante, data_cadastro, "
-            "setor, unidade, valor_unitario, status, cor, foto_path) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            "setor, unidade, valor_unitario, status, cor, foto_path, fornecedor, origem, senha_cadeado) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
             (item_id, *self._values(item)),
         )
+
+    def _guard_new_barcode(self, cursor, item_id: str, item: EstoqueItem, *, editing: bool = False) -> None:
+        # Keep legacy duplicates editable when the barcode itself is unchanged.
+        # Serialize audited writers using a transaction-scoped lock before checking.
+        if not item.etiqueta.strip():
+            return
+        cursor.execute(
+            "SELECT pg_advisory_xact_lock(hashtext('bravo_shadow.estoque.barcode:' || lower(btrim(%s)))::bigint)",
+            (item.etiqueta,),
+        )
+        if editing:
+            cursor.execute(
+                f"SELECT 1 FROM {self._table} WHERE id = %s AND lower(btrim(etiqueta)) = lower(btrim(%s))",
+                (item_id, item.etiqueta),
+            )
+            if cursor.fetchone() is not None:
+                return
+        cursor.execute(
+            f"SELECT 1 FROM {self._table} WHERE id <> %s AND lower(btrim(etiqueta)) = lower(btrim(%s)) LIMIT 1",
+            (item_id, item.etiqueta),
+        )
+        if cursor.fetchone() is not None:
+            raise HTTPException(status_code=409, detail="Código de barras já cadastrado em outro produto.")
 
     def add_audited(self, item_id: str, item: EstoqueItem, event: Any, audit_sink: Any) -> None:
         append = getattr(audit_sink, "append_in_transaction", None)
@@ -105,12 +130,13 @@ class PostgresEstoqueRepository(_InventoryPostgresBase):
                 raise RuntimeError("A conexão PostgreSQL não foi aberta.")
             cursor = connection.cursor()
             try:
+                self._guard_new_barcode(cursor, item_id, item)
                 cursor.execute(
                     f"INSERT INTO {self._table} "
                     "(id, item, quantidade, minimo, maximo, etiqueta, foto_nome, "
                     "foto_compactada_gzip, marca, linha, fabricante, data_cadastro, "
-                    "setor, unidade, valor_unitario, status, cor, foto_path) "
-                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                    "setor, unidade, valor_unitario, status, cor, foto_path, fornecedor, origem, senha_cadeado) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                     (item_id, *self._values(item)),
                 )
                 append(connection, event)
@@ -127,8 +153,9 @@ class PostgresEstoqueRepository(_InventoryPostgresBase):
                 raise RuntimeError("A conexão PostgreSQL não foi aberta.")
             cursor = connection.cursor()
             try:
+                self._guard_new_barcode(cursor, item_id, item, editing=True)
                 cursor.execute(
-                    f"SELECT quantidade FROM {self._table} WHERE id = %s FOR UPDATE",
+                    f"SELECT quantidade FROM {self._table} WHERE id = %s AND excluido_em IS NULL FOR UPDATE",
                     (item_id,),
                 )
                 current = cursor.fetchone()
@@ -148,8 +175,8 @@ class PostgresEstoqueRepository(_InventoryPostgresBase):
                     "maximo = %s, etiqueta = %s, foto_nome = %s, foto_compactada_gzip = %s, "
                     "marca = %s, linha = %s, fabricante = %s, data_cadastro = %s, "
                     "setor = %s, unidade = %s, valor_unitario = %s, status = %s, "
-                    "cor = %s, foto_path = %s, updated_at = now(), version = version + 1 "
-                    "WHERE id = %s",
+                    "cor = %s, foto_path = %s, fornecedor = %s, origem = %s, senha_cadeado = %s, updated_at = now(), version = version + 1 "
+                    "WHERE id = %s AND excluido_em IS NULL",
                     (*self._values(item), item_id),
                 )
                 if cursor.rowcount != 1:
@@ -169,7 +196,7 @@ class PostgresEstoqueRepository(_InventoryPostgresBase):
                     raise RuntimeError("A conexão PostgreSQL não foi aberta.")
                 cursor = connection.cursor()
                 try:
-                    cursor.execute(f"DELETE FROM {self._table} WHERE id = %s", (item_id,))
+                    cursor.execute(f"DELETE FROM {self._table} WHERE id = %s AND excluido_em IS NULL", (item_id,))
                     if cursor.rowcount != 1:
                         raise HTTPException(status_code=404, detail="Produto não encontrado.")
                     append(connection, event)
@@ -190,7 +217,7 @@ class PostgresEstoqueRepository(_InventoryPostgresBase):
             cursor = connection.cursor()
             try:
                 cursor.execute(
-                    f"SELECT quantidade FROM {self._table} WHERE id = %s FOR UPDATE",
+                    f"SELECT quantidade FROM {self._table} WHERE id = %s AND excluido_em IS NULL FOR UPDATE",
                     (item_id,),
                 )
                 current = cursor.fetchone()
@@ -216,8 +243,8 @@ class PostgresEstoqueRepository(_InventoryPostgresBase):
                     "maximo = %s, etiqueta = %s, foto_nome = %s, foto_compactada_gzip = %s, "
                     "marca = %s, linha = %s, fabricante = %s, data_cadastro = %s, "
                     "setor = %s, unidade = %s, valor_unitario = %s, status = %s, "
-                    "cor = %s, foto_path = %s, "
-                    f"updated_at = now(), version = version + 1 WHERE id = %s",
+                    "cor = %s, foto_path = %s, fornecedor = %s, origem = %s, senha_cadeado = %s, "
+                    f"updated_at = now(), version = version + 1 WHERE id = %s AND excluido_em IS NULL",
                     (*values, item_id),
                 )
                 if cursor.rowcount != 1:
@@ -227,7 +254,7 @@ class PostgresEstoqueRepository(_InventoryPostgresBase):
 
     def delete(self, item_id: str) -> None:
         try:
-            changed = self._query(f"DELETE FROM {self._table} WHERE id = %s", (item_id,))
+            changed = self._query(f"DELETE FROM {self._table} WHERE id = %s AND excluido_em IS NULL", (item_id,))
         except Exception as exc:
             if self._sqlstate(exc) == "23503":
                 raise HTTPException(
@@ -310,7 +337,7 @@ class PostgresAcertosEstoqueRepository(_InventoryPostgresBase):
                 cursor = connection.cursor()
                 try:
                     cursor.execute(
-                        "SELECT quantidade FROM bravo_shadow.estoque WHERE id = %s FOR UPDATE",
+                        "SELECT quantidade FROM bravo_shadow.estoque WHERE id = %s AND excluido_em IS NULL FOR UPDATE",
                         (product_id,),
                     )
                     row = cursor.fetchone()
@@ -358,7 +385,7 @@ class PostgresAcertosEstoqueRepository(_InventoryPostgresBase):
                 cursor = connection.cursor()
                 try:
                     cursor.execute(
-                        "SELECT quantidade FROM bravo_shadow.estoque WHERE id = %s FOR UPDATE",
+                        "SELECT quantidade FROM bravo_shadow.estoque WHERE id = %s AND excluido_em IS NULL FOR UPDATE",
                         (product_id,),
                     )
                     row = cursor.fetchone()

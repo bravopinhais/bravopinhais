@@ -102,3 +102,65 @@ test("módulo Google não persiste token em storage ou cookie", async () => {
   assert.match(source, /cache:\s*"no-store"/);
   assert.match(source, /referrerPolicy:\s*"no-referrer"/);
 });
+
+
+test("fila offline recupera somente rascunhos válidos e impede reenvio pelo formulário", async () => {
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", {configurable:true, value:{
+    location:{origin:"https://shadow.example.test"}, addEventListener(){},
+  }});
+  try {
+    const now = Date.now();
+    let saved;
+    let requested = 0;
+    globalThis.fetch = async () => {
+      requested++;
+      return new Response(JSON.stringify({ok:true}), {
+        status:200, headers:{"content-type":"application/json"},
+      });
+    };
+    const api = createBravoApiClient({
+      apiBase:"https://shadow.example.test", browserSession:true,
+      offlineOwner:"teste@example.test",
+      offlineStore:{
+        load:()=>[
+          {path:"/api/v1/categorias",nome:"Manutenção",created:now,uncertain:false},
+          {path:"/api/v1/categorias",nome:"Vencido",created:now-86400001},
+          {path:"/api/v1/moradores",nome:"Não permitido",created:now},
+          {path:"/api/v1/motivos-acerto-estoque",nome:"Futuro",created:now+86400000},
+          {path:"/api/v1/motivos-acerto-estoque",nome:"Conferência",created:now,uncertain:true},
+        ],
+        save:records=>{saved=records;},
+      },
+    });
+    assert.equal(saved.length,2);
+    assert.equal(saved[1].uncertain,true);
+    assert.equal(saved[0].nome,"Manutenção");
+    await assert.rejects(api.post("/api/v1/categorias",{nome:" MANUTENÇÃO "}),error=>error.status===409);
+    await assert.rejects(api.post("/api/v1/motivos-acerto-estoque",{nome:"Conferência"}),error=>error.status===409);
+    assert.equal(requested,0);
+  } finally {
+    if(previousWindow) Object.defineProperty(globalThis,"window",previousWindow);
+    else delete globalThis.window;
+  }
+});
+
+test("falha no armazenamento offline não impede a inicialização da API", async () => {
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis,"window");
+  Object.defineProperty(globalThis,"window",{configurable:true,value:{
+    location:{origin:"https://shadow.example.test"},addEventListener(){},
+  }});
+  try {
+    globalThis.fetch=async()=>new Response(JSON.stringify({ok:true}),{
+      status:200,headers:{"content-type":"application/json"},
+    });
+    const api=createBravoApiClient({
+      apiBase:"https://shadow.example.test",browserSession:true,
+      offlineStore:{load(){throw new Error("storage unavailable");},save(){throw new Error("storage unavailable");}},
+    });
+    assert.deepEqual(await api.get("/api/v1/categorias"),{ok:true});
+  } finally {
+    if(previousWindow) Object.defineProperty(globalThis,"window",previousWindow);
+    else delete globalThis.window;
+  }
+});

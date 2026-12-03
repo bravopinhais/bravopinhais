@@ -16,7 +16,7 @@ if (root) {
   root.replaceChildren(status);
 
   const config = window.BRAVO_SHADOW_CONFIG;
-  const disabledMessage = "Login Google bloqueado: API HTTPS e configuração Shadow ainda não confirmadas.";
+  const disabledMessage = "O acesso está indisponível no momento. Tente novamente mais tarde.";
 
   function showStatus(message, state = "") {
     status.textContent = message;
@@ -28,20 +28,20 @@ if (root) {
       throw new Error(disabledMessage);
     }
     if (typeof value.clientId !== "string" || !value.clientId.trim()) {
-      throw new Error("Client ID Google ausente.");
+      throw new Error(disabledMessage);
     }
     if (typeof value.apiBase !== "string" || !value.apiBase.trim()) {
-      throw new Error("URL HTTPS da API Shadow ausente.");
+      throw new Error(disabledMessage);
     }
 
     const api = new URL(value.apiBase);
     const local = ["localhost", "127.0.0.1"].includes(api.hostname);
     if (api.protocol !== "https:" && !(local && api.protocol === "http:")) {
-      throw new Error("A API Shadow precisa usar HTTPS.");
+      throw new Error(disabledMessage);
     }
     if (api.origin !== window.location.origin || api.pathname !== "/" ||
         api.search || api.hash || api.username || api.password) {
-      throw new Error("A API deve usar a mesma origem HTTPS desta homologação.");
+      throw new Error(disabledMessage);
     }
     return { clientId: value.clientId.trim(), apiBase: api.origin };
   }
@@ -59,14 +59,67 @@ if (root) {
     showStatus(message, state);
   }
 
-  function enter(user, settings) {
+  // Only explicitly approved catalog names; never tokens or session credentials.
+  // Account-specific namespace is a UI isolation boundary, not encryption.
+  async function createOfflineStore(owner) {
+    if (!owner || !window.crypto?.subtle) return null;
+    try {
+      const digest = await window.crypto.subtle.digest("SHA-256", new TextEncoder().encode(owner));
+      const accountKey = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2,"0")).join("");
+      const prefix = "sgcondo-offline-v1:";
+      const key = prefix + accountKey;
+      const storage = window.localStorage;
+      function cleanOtherAccounts() {
+        try {
+          // Remove expired entries for every account without exposing their contents.
+          const now = Date.now();
+          for (let i = storage.length - 1; i >= 0; i--) {
+            const candidate = storage.key(i);
+            if (!candidate?.startsWith(prefix) || candidate === key) continue;
+            try {
+              const data = JSON.parse(storage.getItem(candidate));
+              if (!Array.isArray(data) || !data.length || data.every(item =>
+                !Number.isFinite(item?.created) || now - item.created >= 86400000 || item.created > now)) {
+                storage.removeItem(candidate);
+              }
+            } catch { storage.removeItem(candidate); }
+          }
+        } catch { /* A indisponibilidade do armazenamento não bloqueia o acesso. */ }
+      }
+      if (typeof window.requestIdleCallback === "function") {
+        window.requestIdleCallback(cleanOtherAccounts, { timeout: 5000 });
+      } else {
+        window.setTimeout(cleanOtherAccounts, 1000);
+      }
+      // Detect stale snapshots; never knowingly overwrite another tab's drafts.
+      // localStorage has no atomic compare-and-swap: this is conflict detection,
+      // not a cross-tab transaction guarantee.
+      let snapshot = storage.getItem(key);
+      return {
+        load() { return JSON.parse(snapshot || "[]"); },
+        save(records) {
+          if (!Array.isArray(records) || records.length > 50) throw new Error("Limite de rascunhos excedido.");
+          if (storage.getItem(key) !== snapshot) throw new Error("Fila alterada em outra aba. Preserve os rascunhos desta página.");
+          if (!records.length) storage.removeItem(key);
+          else storage.setItem(key, JSON.stringify(records));
+          snapshot = storage.getItem(key);
+        }
+      };
+    } catch { return null; }
+  }
+
+  async function enter(user, settings) {
     if (user?.status !== "Ativo" || typeof user.email !== "string" ||
         typeof user.profile !== "string" || !Array.isArray(user.capabilities) ||
         user.capabilities.some(value => typeof value !== "string")) {
-      throw new Error("A API não confirmou o cadastro no Bravo.");
+      throw new Error("O Bravo não conseguiu confirmar o cadastro.");
     }
 
+    const offlineOwner = user.email.trim().toLowerCase();
+    const offlineStore = await createOfflineStore(offlineOwner);
     const api = createBravoApiClient({
+      offlineOwner,
+      offlineStore,
       apiBase: settings.apiBase,
       browserSession: true,
       onExpired() {
@@ -102,7 +155,7 @@ if (root) {
         signal: AbortSignal.timeout(10000),
       });
       if (response.ok) {
-        enter(await response.json(), settings);
+        await enter(await response.json(), settings);
         return;
       }
       if (response.status !== 401 && response.status !== 403) {
@@ -126,7 +179,7 @@ if (root) {
           startup.hidden = false;
           loginGate.hidden = true;
         },
-        onAuthenticated(session) { enter(session.user, settings); },
+        onAuthenticated(session) { void enter(session.user, settings).catch(error => showLogin(error.message, "err")); },
         onError(error) { showLogin(error.message || "Não foi possível autenticar.", "err"); },
       });
       if (!sessionActive) showStatus("");

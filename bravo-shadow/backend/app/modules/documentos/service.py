@@ -9,7 +9,7 @@ from app.core.audit import AuditEvent
 from app.core.authorization import AuthenticatedPrincipal
 from app.core.repositories import CollectionRepository, InMemoryCollectionRepository
 from app.modules.categorias.service import CategoriasService
-from .schemas import Documento, DocumentoInput, DocumentoResumo
+from .schemas import Documento, DocumentoInput, DocumentoResumo, DocumentoMetadataInput
 
 
 class DocumentosService:
@@ -120,6 +120,32 @@ class DocumentosService:
                 raise HTTPException(status_code=503, detail="Auditoria persistente não configurada.")
             self.repository.replace(item_id, item)
         return item
+
+    def update_metadata(
+        self, item_id: str, data: DocumentoMetadataInput, *,
+        actor: AuthenticatedPrincipal | None = None,
+        request_id: str | None = None,
+    ) -> None:
+        pasta = data.pasta
+        if data.categoriaId:
+            if self.category_service is None:
+                raise HTTPException(status_code=400, detail="Vínculo de categoria não está configurado.")
+            pasta = self.category_service.get(data.categoriaId).nome
+        if self.audit_sink is not None:
+            method = getattr(self.repository, "update_metadata_audited", None)
+            if not callable(method):
+                raise HTTPException(status_code=503, detail="Atualização auditada de metadados indisponível.")
+            method(item_id, pasta, data.categoriaId, data.titulo,
+                   self._audit(actor, "documentos:update", item_id, request_id), self.audit_sink)
+            return
+        # Apenas o adaptador de teste em memória pode operar sem auditoria.
+        if type(self.repository) is not InMemoryCollectionRepository:
+            raise HTTPException(status_code=503, detail="Auditoria persistente não configurada.")
+        with self.repository._lock:
+            current = self.get(item_id)
+            self.repository.replace(item_id, current.model_copy(update={
+                "pasta": pasta, "categoriaId": data.categoriaId, "titulo": data.titulo,
+            }))
 
     def delete(
         self, item_id: str, *,

@@ -1,11 +1,12 @@
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
+from pydantic import Field, field_serializer, field_validator
+
+from .metadata import FinanceiroMetadata
 
 
-class FinanceiroInput(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class FinanceiroInput(FinanceiroMetadata):
 
     tipo: Literal["Receber", "Pagar"]
     planoContaId: str = ""

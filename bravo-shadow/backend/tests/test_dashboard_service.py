@@ -70,3 +70,26 @@ def test_dashboard_summary_does_not_expose_personal_or_historic_fields():
     assert summary.total_moradores == 1
     assert not hasattr(summary, "moradores")
     assert not hasattr(summary, "historicos")
+
+
+def test_dashboard_stock_levels_are_exclusive_and_do_not_expose_product_details():
+    def product(q, minimum, maximum, status="Ativo"):
+        return SimpleNamespace(quantidade=Decimal(q), minimo=Decimal(minimum),
+                               maximo=Decimal(maximum), status=status,
+                               senhaCadeado="private")
+    summary = make_service(estoque=[
+        product("5", "2", "10"),
+        product("1", "2", "10"),
+        product("0", "2", "10"),
+        product("11", "2", "10"),
+        product("0", "2", "10", "Inativo"),
+        product("5", "0", "0"),
+        product("2", "2", "10"),
+        product("10", "2", "10"),
+    ]).summary()
+    counts = [summary.estoque_adequado, summary.estoque_critico,
+              summary.estoque_zerado, summary.estoque_excedente,
+              summary.estoque_inativo, summary.estoque_sem_limites]
+    assert counts == [3, 1, 1, 1, 1, 1]
+    assert sum(counts) == summary.total_produtos_estoque
+    assert not hasattr(summary, "senhaCadeado")

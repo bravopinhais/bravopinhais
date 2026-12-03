@@ -70,6 +70,7 @@ def test_stock_repository_maps_extended_origin_fields():
         "est_1", "Lâmpada", 7, 2, 20, "etq", "foto.jpg", "gzip",
         "Marca", "Linha", "Fabricante", date(2026, 11, 26),
         "Portaria", "un", 12.50, "Ativo", "Branco", "anexos/foto-1",
+        "Fornecedor teste", "Compra", "0123",
     )])
     repository = PostgresEstoqueRepository(factory(connection))
 
@@ -81,7 +82,7 @@ def test_stock_repository_maps_extended_origin_fields():
         marca="Marca", linha="Linha", fabricante="Fabricante",
         dataCadastro="2026-11-26", setor="Portaria", unidade="un",
         valorUnitario=12.50, status="Ativo", cor="Branco",
-        fotoPath="anexos/foto-1",
+        fotoPath="anexos/foto-1", fornecedor="Fornecedor teste", origem="Compra", senhaCadeado="0123",
     )
     assert connection.commits == 1
     assert connection.closed == 1
@@ -431,3 +432,62 @@ def test_persistent_stock_repository_refuses_writes_without_audit_sink():
         service.create(EstoqueInput(item="Produto"), actor=actor)
 
     assert error.value.status_code == 503
+
+
+def test_new_barcode_duplicate_rolls_back_before_insert_and_audit():
+    from app.core.audit import AuditEvent
+
+    connection = Connection(rows=[("existing",)])
+    repository = PostgresEstoqueRepository(factory(connection))
+    sink = RecordingAuditSink()
+    item = EstoqueItem(id="est_new", item="Produto novo", etiqueta="ABC-123")
+    event = AuditEvent(actor_subject="google-subject", action="estoque:create",
+                       entity_type="estoque", entity_id=item.id)
+
+    with pytest.raises(HTTPException) as error:
+        repository.add_audited(item.id, item, event, sink)
+
+    assert error.value.status_code == 409
+    assert "pg_advisory_xact_lock" in connection.calls[0][0]
+    assert "lower(btrim(etiqueta))" in connection.calls[1][0]
+    assert not any("INSERT" in sql for sql, _ in connection.calls)
+    assert sink.events == []
+    assert connection.rollbacks == 1
+    assert connection.commits == 0
+
+
+def test_new_barcode_available_is_inserted_and_audited():
+    from app.core.audit import AuditEvent
+
+    connection = Connection()
+    repository = PostgresEstoqueRepository(factory(connection))
+    sink = RecordingAuditSink()
+    item = EstoqueItem(id="est_new", item="Produto novo", etiqueta="ABC-123")
+    event = AuditEvent(actor_subject="google-subject", action="estoque:create",
+                       entity_type="estoque", entity_id=item.id)
+
+    repository.add_audited(item.id, item, event, sink)
+
+    assert "pg_advisory_xact_lock" in connection.calls[0][0]
+    assert "INSERT INTO bravo_shadow.estoque" in connection.calls[2][0]
+    assert sink.events == [event]
+    assert connection.commits == 1
+
+
+def test_existing_legacy_barcode_can_be_retained_during_edit():
+    from app.core.audit import AuditEvent
+
+    connection = Connection(stock_row=(5,), rows=[("existing",)])
+    repository = PostgresEstoqueRepository(factory(connection))
+    sink = RecordingAuditSink()
+    item = EstoqueItem(id="est_1", item="Produto atualizado", quantidade=5, etiqueta="ABC-123")
+    event = AuditEvent(actor_subject="google-subject", action="estoque:update",
+                       entity_type="estoque", entity_id=item.id)
+
+    repository.replace_audited(item.id, item, event, sink)
+
+    assert "pg_advisory_xact_lock" in connection.calls[0][0]
+    assert not any("id <>" in sql for sql, _ in connection.calls)
+    assert any("UPDATE bravo_shadow.estoque" in sql for sql, _ in connection.calls)
+    assert sink.events == [event]
+    assert connection.commits == 1

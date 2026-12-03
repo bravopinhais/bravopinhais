@@ -25,3 +25,4 @@ class ContaBancariaInput(BaseModel):
 
 class ContaBancaria(ContaBancariaInput):
     id: str
+    inativo: bool = False

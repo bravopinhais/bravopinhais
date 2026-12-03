@@ -54,12 +54,12 @@ ADMIN_CAPABILITIES = CAPABILITIES
 OPERATOR_CAPABILITIES = frozenset(
     {
         "dashboard:read",
-        # Consulta de cadastros/configurações, sem poder alterá-los.
+        # Consulta institucional e gestão dos cadastros operacionais.
         "condominio:read",
-        "conselheiros:read",
-        "plano_contas:read",
-        "formas_monetarias:read",
-        "contas_bancarias:read",
+        "conselheiros:read", "conselheiros:update", "conselheiros:delete",
+        "plano_contas:read", "plano_contas:update", "plano_contas:delete",
+        "formas_monetarias:read", "formas_monetarias:update", "formas_monetarias:delete",
+        "contas_bancarias:read", "contas_bancarias:update", "contas_bancarias:delete",
         "categorias:read",
         "motivos_estoque:read",
         # Operação diária.

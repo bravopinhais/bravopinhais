@@ -10,6 +10,9 @@ class MoradorInput(BaseModel):
     cpf: str = ""
     petNome: str = ""
     vagaGaragem: str = ""
+    condicao: str = Field(default="", max_length=80)
+    proprietarioNome: str = Field(default="", max_length=160)
+    proprietarioTel: str = Field(default="", max_length=40)
 
     @field_validator("*", mode="before")
     @classmethod
@@ -19,6 +22,7 @@ class MoradorInput(BaseModel):
 
 class Morador(MoradorInput):
     id: str
+    inativo: bool = False
 
 class MoradorImport(MoradorInput):
     bloco: str = "1"
@@ -31,6 +35,9 @@ class MoradorImportBatch(BaseModel):
 class MoradorResumo(BaseModel):
     """Campos mínimos para a tabela; documentos e contatos ficam fora da listagem."""
     id: str
+    inativo: bool = False
     bloco: str
     apartamento: str
     nome: str
+    condicao: str = ""
+    temPet: bool = False
