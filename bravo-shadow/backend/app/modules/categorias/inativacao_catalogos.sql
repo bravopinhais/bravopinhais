@@ -22,6 +22,22 @@ CREATE POLICY bravo_catalog_update_authorized_backend
 ON bravo_shadow.motivos_acerto FOR UPDATE TO bravo_shadow_auth_preview
 USING (true) WITH CHECK (true);
 
+-- Permit only the new audited catalog operations, without broad audit access.
+DROP POLICY IF EXISTS bravo_catalog_write_audit ON bravo_shadow.audit_events;
+CREATE POLICY bravo_catalog_write_audit ON bravo_shadow.audit_events
+FOR INSERT TO bravo_shadow_auth_preview
+WITH CHECK (
+    (
+        (entity_type = 'categoria' AND action IN ('categorias:update', 'categorias:deactivate', 'categorias:reactivate'))
+        OR
+        (entity_type = 'motivo_estoque' AND action IN ('motivos_estoque:update', 'motivos_estoque:deactivate', 'motivos_estoque:reactivate'))
+    )
+    AND outcome = 'success'
+    AND nullif(btrim(entity_id), '') IS NOT NULL
+    AND nullif(btrim(actor_subject), '') IS NOT NULL
+    AND nullif(btrim(request_id), '') IS NOT NULL
+);
+
 -- DELETE is deliberately not expanded here: the release must separately
 -- verify the deployed role and reference protection before enabling deletion.
 COMMIT;
