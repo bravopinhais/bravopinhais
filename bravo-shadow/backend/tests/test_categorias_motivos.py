@@ -44,12 +44,20 @@ def test_category_and_reason_routes_follow_approved_capability_matrix():
     category = admin.post("/api/v1/categorias", json={"nome": "Financeiro"})
     assert category.status_code == 201
     assert operator.post("/api/v1/categorias", json={"nome": "Outra"}).status_code == 403
-    assert admin.delete(f"/api/v1/categorias/{category.json()['id']}").status_code == 204
+    url = f"/api/v1/categorias/{category.json()['id']}"
+    assert admin.delete(url).status_code == 409
+    assert operator.post(url + "/inativar").status_code == 403
+    assert admin.post(url + "/inativar").status_code == 200
+    assert admin.delete(url).status_code == 204
     assert operator.delete("/api/v1/categorias/missing").status_code == 403
     reason = admin.post("/api/v1/motivos-acerto-estoque", json={"nome": "Quebra"})
     assert reason.status_code == 201
     assert operator.post("/api/v1/motivos-acerto-estoque", json={"nome": "Outro"}).status_code == 403
-    assert admin.delete(f"/api/v1/motivos-acerto-estoque/{reason.json()['id']}").status_code == 204
+    url = f"/api/v1/motivos-acerto-estoque/{reason.json()['id']}"
+    assert admin.delete(url).status_code == 409
+    assert operator.post(url + "/inativar").status_code == 403
+    assert admin.post(url + "/inativar").status_code == 200
+    assert admin.delete(url).status_code == 204
     assert operator.delete("/api/v1/motivos-acerto-estoque/missing").status_code == 403
 import pytest
 from fastapi import HTTPException
@@ -70,6 +78,11 @@ class AuditedCatalogRepository(InMemoryCollectionRepository):
     def add_audited(self, item_id, item, event, audit_sink):
         self.add(item_id, item)
         audit_sink.append_in_transaction(None, event)
+        self.events.append(event)
+
+    def set_inactive_audited(self, item_id, inactive, event, audit_sink):
+        audit_sink.append_in_transaction(None, event)
+        self.replace(item_id, self.get(item_id).model_copy(update={"inativo": inactive}))
         self.events.append(event)
 
     def delete_audited(self, item_id, event, audit_sink):
@@ -114,7 +127,13 @@ def test_catalog_services_require_active_actor_and_audit_create_delete(service_t
     assert sink.events[-1].request_id == "req_create"
     assert sink.events[-1].actor_subject == actor.subject
 
+    with pytest.raises(HTTPException) as active:
+        service.delete(item.id, actor=actor, request_id="req_delete_active")
+    assert active.value.status_code == 409
+    service.set_inactive(item.id, True, actor=actor, request_id="req_deactivate")
+    assert repository.get(item.id).inativo is True
+    assert sink.events[-1].request_id == "req_deactivate"
     service.delete(item.id, actor=actor, request_id="req_delete")
     assert repository.get(item.id) is None
     assert sink.events[-1].request_id == "req_delete"
-    assert len(sink.events) == 2
+    assert len(sink.events) == 3
