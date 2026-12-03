@@ -111,7 +111,7 @@ export function createBravoApiClient({ apiBase, getAuthorizationHeader, onExpire
             created:item.created, busy:false, uncertain:item.uncertain === true});
         }
       }
-      persisted = persistPending();
+      persisted = records.length ? persistPending() : true;
     } catch { persisted = false; }
   }
   function renderPending() {

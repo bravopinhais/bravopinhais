@@ -69,18 +69,27 @@ if (root) {
       const prefix = "sgcondo-offline-v1:";
       const key = prefix + accountKey;
       const storage = window.localStorage;
-      // Remove expired entries for every account without exposing their contents.
-      const now = Date.now();
-      for (let i = storage.length - 1; i >= 0; i--) {
-        const candidate = storage.key(i);
-        if (!candidate?.startsWith(prefix)) continue;
+      function cleanOtherAccounts() {
         try {
-          const data = JSON.parse(storage.getItem(candidate));
-          if (!Array.isArray(data) || !data.length || data.every(item =>
-            !Number.isFinite(item?.created) || now - item.created >= 86400000 || item.created > now)) {
-            storage.removeItem(candidate);
+          // Remove expired entries for every account without exposing their contents.
+          const now = Date.now();
+          for (let i = storage.length - 1; i >= 0; i--) {
+            const candidate = storage.key(i);
+            if (!candidate?.startsWith(prefix) || candidate === key) continue;
+            try {
+              const data = JSON.parse(storage.getItem(candidate));
+              if (!Array.isArray(data) || !data.length || data.every(item =>
+                !Number.isFinite(item?.created) || now - item.created >= 86400000 || item.created > now)) {
+                storage.removeItem(candidate);
+              }
+            } catch { storage.removeItem(candidate); }
           }
-        } catch { storage.removeItem(candidate); }
+        } catch { /* A indisponibilidade do armazenamento não bloqueia o acesso. */ }
+      }
+      if (typeof window.requestIdleCallback === "function") {
+        window.requestIdleCallback(cleanOtherAccounts, { timeout: 5000 });
+      } else {
+        window.setTimeout(cleanOtherAccounts, 1000);
       }
       // Detect stale snapshots; never knowingly overwrite another tab's drafts.
       // localStorage has no atomic compare-and-swap: this is conflict detection,
