@@ -37,14 +37,10 @@ def test_operator_receives_only_approved_operational_capabilities():
     [
         "usuarios:read", "usuarios:create", "usuarios:update",
         "usuarios:delete", "usuarios:deactivate", "condominio:update",
-        "plano_contas:create", "plano_contas:update", "plano_contas:delete",
-        "formas_monetarias:create", "formas_monetarias:update",
-        "formas_monetarias:delete", "contas_bancarias:create",
-        "contas_bancarias:update", "contas_bancarias:delete",
+        "plano_contas:create", "formas_monetarias:create", "contas_bancarias:create",
         "categorias:create", "categorias:delete",
         "motivos_estoque:create", "motivos_estoque:delete",
-        "conselheiros:create", "conselheiros:update", "conselheiros:delete",
-    ],
+        "conselheiros:create", ],
 )
 def test_operator_cannot_administer_users_or_change_settings(capability):
     assert not has_capability(principal("Operador"), capability)
@@ -106,3 +102,10 @@ def test_non_string_profiles_are_denied_without_raising(profile) -> None:
 @pytest.mark.parametrize("capability", [None, [], {}])
 def test_non_string_capabilities_are_denied_without_raising(capability) -> None:
     assert not has_capability(principal(), capability)
+
+
+@pytest.mark.parametrize("domain", ["plano_contas", "formas_monetarias", "contas_bancarias", "conselheiros"])
+def test_operator_can_manage_existing_operational_records_but_not_create(domain):
+    for action in ("read", "update", "delete"):
+        assert has_capability(principal("Operador"), f"{domain}:{action}")
+    assert not has_capability(principal("Operador"), f"{domain}:create")
