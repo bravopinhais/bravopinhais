@@ -310,18 +310,18 @@ class PostgresContasBancariasRepository(_PostgresCadastroRepository):
 
     @staticmethod
     def _entity(row) -> ContaBancaria | None:
-        return ContaBancaria(id=row[0], banco=row[1], saldo=Decimal(row[2])) if row else None
+        return ContaBancaria(id=row[0], banco=row[1], saldo=Decimal(row[2]), inativo=row[3]) if row else None
 
     def list(self) -> list[ContaBancaria]:
         rows = self._query(
-            f"SELECT {self._columns} FROM {self._table} ORDER BY banco, id",
+            f"SELECT {self._columns}, inativado_em IS NOT NULL FROM {self._table} WHERE excluido_em IS NULL ORDER BY banco, id",
             fetch="all",
         )
         return [self._entity(row) for row in rows]
 
     def get(self, item_id: str) -> ContaBancaria | None:
         return self._entity(self._query(
-            f"SELECT {self._columns} FROM {self._table} WHERE id = %s",
+            f"SELECT {self._columns}, inativado_em IS NOT NULL FROM {self._table} WHERE id = %s AND excluido_em IS NULL",
             (item_id,), fetch="one",
         ))
 
@@ -337,14 +337,14 @@ class PostgresContasBancariasRepository(_PostgresCadastroRepository):
     def replace(self, item_id: str, item: ContaBancaria) -> None:
         changed = self._query(
             f"UPDATE {self._table} SET banco = %s, saldo = %s, "
-            "updated_at = now(), version = version + 1 WHERE id = %s",
+            "updated_at = now(), version = version + 1 WHERE id = %s AND excluido_em IS NULL",
             (item.banco, item.saldo, item_id),
         )
         if not changed:
             raise self._missing("Conta bancária não encontrada.")
 
     def delete(self, item_id: str) -> None:
-        changed = self._query(f"DELETE FROM {self._table} WHERE id = %s", (item_id,))
+        changed = self._query(f"DELETE FROM {self._table} WHERE id = %s AND excluido_em IS NULL", (item_id,))
         if not changed:
             raise self._missing("Conta bancária não encontrada.")
 
@@ -381,7 +381,7 @@ class PostgresContasBancariasRepository(_PostgresCadastroRepository):
             try:
                 cursor.execute(
                     f"UPDATE {self._table} SET banco = %s, saldo = %s, updated_at = now(), "
-                    "version = version + 1 WHERE id = %s",
+                    "version = version + 1 WHERE id = %s AND excluido_em IS NULL",
                     (item.banco, item.saldo, item_id),
                 )
                 if cursor.rowcount != 1:
@@ -398,7 +398,7 @@ class PostgresContasBancariasRepository(_PostgresCadastroRepository):
                 raise RuntimeError("Conexão PostgreSQL indisponível.")
             cursor = connection.cursor()
             try:
-                cursor.execute(f"DELETE FROM {self._table} WHERE id = %s", (item_id,))
+                cursor.execute(f"DELETE FROM {self._table} WHERE id = %s AND excluido_em IS NULL", (item_id,))
                 if cursor.rowcount != 1:
                     raise self._missing("Conta bancária não encontrada.")
                 append(connection, event)

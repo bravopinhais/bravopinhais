@@ -252,7 +252,7 @@ function hasBravoCapability(capability){
  return Boolean(bravoCurrentUser&&Array.isArray(bravoCurrentUser.capabilities)&&bravoCurrentUser.capabilities.includes(capability));
 }
 function canReadBravoModule(moduleId){
- if(moduleId==="lixeira")return ["moradores","fornecedores","empregados","estoque","conselheiros"].some(id=>hasBravoCapability(id+":read")&&hasBravoCapability(id+":delete"));
+ if(moduleId==="lixeira")return ["moradores","fornecedores","empregados","estoque","conselheiros","contas_bancarias"].some(id=>hasBravoCapability(id+":read")&&hasBravoCapability(id+":delete"));
  const required=MODULE_READ_CAPABILITIES[moduleId];
  return !bravoCurrentUser||!required||required.some(hasBravoCapability);
 }
@@ -291,26 +291,52 @@ function formatContaBancariaSaldo(value){
  const number=Number(value);
  return Number.isFinite(number)?new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(number):"—";
 }
+function contasBancariasStatus(message,kind=""){
+ const status=document.getElementById("cb-status");
+ if(status){status.textContent=message;status.className="api-status"+(kind?" "+kind:"");}
+}
 function renderContasBancariasRows(){
  const tbody=document.getElementById("cb-rows");if(!tbody)return;
  tbody.replaceChildren();
- if(!contasBancariasItems.length){const row=document.createElement("tr"),cell=document.createElement("td");cell.colSpan=3;cell.className="empty-state";cell.textContent="Nenhuma conta bancária cadastrada.";row.append(cell);tbody.append(row);return;}
- for(const item of contasBancariasItems){const row=document.createElement("tr");for(const value of [item.banco,formatContaBancariaSaldo(item.saldo),"Somente leitura"]){const cell=document.createElement("td");cell.textContent=value;row.append(cell);}tbody.append(row);}
+ if(!contasBancariasItems.length){const row=document.createElement("tr"),cell=document.createElement("td");cell.colSpan=4;cell.className="empty-state";cell.textContent="Nenhuma conta bancária cadastrada.";row.append(cell);tbody.append(row);return;}
+ for(const item of contasBancariasItems){
+  const row=document.createElement("tr");
+  for(const value of [item.banco,formatContaBancariaSaldo(item.saldo),item.inativo?"Inativo":"Ativo"]){
+   const cell=document.createElement("td");cell.textContent=value;row.append(cell);
+  }
+  const cell=document.createElement("td"),wrap=document.createElement("div");wrap.className="row-actions";
+  if(hasBravoCapability("contas_bancarias:update")){
+   const edit=document.createElement("button");edit.type="button";edit.className="action-btn";edit.textContent="Editar";
+   edit.addEventListener("click",()=>{
+    const dialog=document.getElementById("cb-editor"),form=document.getElementById("cb-form");
+    if(dialog.open)return;
+    form.dataset.id=item.id;
+    form.elements.banco.value=item.banco;form.elements.saldo.value=item.saldo;
+    document.getElementById("cb-editor-status").textContent="";
+    dialog.showModal();
+   });
+   wrap.append(edit);
+  }
+  appendInactivationAction(wrap,"contas_bancarias",item,contasBancariasApiClient,loadContasBancarias);
+  appendTrashAction(wrap,"contas_bancarias",item,contasBancariasApiClient,loadContasBancarias,contasBancariasStatus);
+  if(!wrap.children.length)cell.textContent="Somente leitura";
+  cell.append(wrap);row.append(cell);tbody.append(row);
+ }
 }
 async function loadContasBancarias(api){
  const status=document.getElementById("cb-status");if(!status||!api||typeof api.get!=="function")return;
  const sequence=++contasBancariasRequestSequence;contasBancariasRequestController?.abort();contasBancariasRequestController=new AbortController();
- status.textContent="Consultando contas com a permissão contas_bancarias:read…";status.className="api-status";
+ status.textContent="Consultando contas…";status.className="api-status";
  try{
   const data=await api.get("/api/v1/contas-bancarias",{signal:contasBancariasRequestController.signal});
   if(sequence!==contasBancariasRequestSequence||moduloAtual!=="contas_bancarias")return;
   if(!Array.isArray(data)||data.some(item=>!item||typeof item.id!=="string"||typeof item.banco!=="string"||item.banco.trim()===""||item.saldo===null||item.saldo===undefined||!Number.isFinite(Number(item.saldo))))throw new Error("A API retornou uma lista de contas bancárias inválida.");
   contasBancariasItems=data;renderContasBancariasRows();
-  status.textContent=data.length+" conta(s) carregada(s) · saldo informado, não conciliado · somente leitura";status.className="api-status ok";
+  status.textContent=data.length+" conta(s) carregada(s).";status.className="api-status ok";return true;
  }catch(error){
   if(error?.name==="AbortError"||sequence!==contasBancariasRequestSequence)return;
   contasBancariasItems=[];renderContasBancariasRows();
-  status.textContent=error?.status===403?"A conta autenticada não possui a capacidade contas_bancarias:read.":error?.status===401?"Sessão não autorizada ou expirada. Entre novamente.":(error?.message||"Não foi possível consultar as contas bancárias.");
+  status.textContent=error?.status===403?"Seu perfil não tem permissão para consultar as contas.":error?.status===401?"Sessão não autorizada ou expirada. Entre novamente.":(error?.message||"Não foi possível consultar as contas bancárias.");
   status.className="api-status err";
  }
 }
@@ -321,19 +347,40 @@ function contasBancariasView(){
  view.innerHTML=`<section class="panel">
   <div class="api-toolbar"><div><strong style="font-size:13px">Contas Bancárias / Caixa</strong><div class="api-status" id="cb-status" role="status" aria-live="polite">Aguardando acesso</div></div><span class="tag">Cadastro de contas</span></div>
   <div class="notice" style="margin:14px 0 18px"><div class="notice-icon">▣</div><div><strong>Cadastro e saldo informado</strong><p>O saldo é informado manualmente.</p></div></div>
-  <div class="section-head"><h2>Nova conta</h2><span>Dados da conta</span></div>
+  <dialog class="panel mor-details-dialog" id="cb-editor" aria-labelledby="cb-title"><h2 id="cb-title">Editar conta</h2>
   <form class="api-form" id="cb-form" style="grid-template-columns:repeat(2,minmax(0,1fr))">
-   <div class="field"><label for="cb-bank">Banco / identificação</label><input id="cb-bank" name="banco" maxlength="200" placeholder="Nome do banco ou caixa" required disabled></div>
-   <div class="field"><label for="cb-opening">Saldo inicial informado (R$)</label><input id="cb-opening" name="saldo" type="number" step="0.01" inputmode="decimal" placeholder="0,00" required disabled></div>
-   <div style="grid-column:1/-1;display:flex;justify-content:flex-end"><button class="action-btn primary" type="submit" disabled>Salvar conta</button></div>
+   <div class="field"><label for="cb-bank">Banco / identificação</label><input id="cb-bank" name="banco" maxlength="200" placeholder="Nome do banco ou caixa" required></div>
+   <div class="field"><label for="cb-opening">Saldo informado (R$)</label><input id="cb-opening" name="saldo" type="number" step="0.01" inputmode="decimal" placeholder="0,00" required disabled></div>
+   <div style="grid-column:1/-1;display:flex;justify-content:flex-end"><button class="action-btn" id="cb-cancel" type="button">Cancelar</button><button class="action-btn primary" type="submit">Salvar alterações</button></div>
   </form>
-  <p class="form-hint">Informe o saldo com até duas casas decimais.</p>
+  <p class="api-status" id="cb-editor-status" role="status"></p></dialog>
  </section>
  <section class="panel" style="margin-top:16px">
-  <div class="api-toolbar"><div><strong style="font-size:13px">Contas cadastradas</strong><div class="api-status">Consulta protegida · contas_bancarias:read</div></div><span class="tag">Resumo cadastral</span></div>
-  <div class="data-table-wrap"><table class="data-table record-cards" role="table"><caption>Contas bancárias e saldos informados</caption><thead><tr><th scope="col">Banco / identificação</th><th scope="col">Saldo informado</th><th scope="col">Acesso</th></tr></thead><tbody id="cb-rows"><tr><td colspan="3" class="empty-state">Aguardando consulta autorizada. Nenhuma conta fictícia é exibida.</td></tr></tbody></table></div>
+  <div class="api-toolbar"><div><strong style="font-size:13px">Contas cadastradas</strong><div class="api-status">Saldos informados</div></div><span class="tag">Resumo cadastral</span></div>
+  <div class="data-table-wrap"><table class="data-table record-cards" role="table"><caption>Contas bancárias e saldos informados</caption><thead><tr><th scope="col">Banco / identificação</th><th scope="col">Saldo informado</th><th scope="col">Situação</th><th scope="col">Ações</th></tr></thead><tbody id="cb-rows"><tr><td colspan="4" class="empty-state">Aguardando consulta autorizada. Nenhuma conta fictícia é exibida.</td></tr></tbody></table></div>
  </section>
  `;
+ const dialog=document.getElementById("cb-editor");
+ const form=document.getElementById("cb-form");
+ const submit=form.querySelector('[type="submit"]');
+ const cancel=document.getElementById("cb-cancel");
+ cancel.addEventListener("click",()=>dialog.close());
+ dialog.addEventListener("cancel",event=>{if(submit.disabled)event.preventDefault();});
+ form.addEventListener("submit",async event=>{
+  event.preventDefault();
+  const api=contasBancariasApiClient;
+  if(!api||!hasBravoCapability("contas_bancarias:update")||submit.disabled||!form.dataset.id)return;
+  const status=document.getElementById("cb-editor-status");
+  submit.disabled=true;cancel.disabled=true;status.textContent="Salvando…";
+  try{
+   await api.put("/api/v1/contas-bancarias/"+encodeURIComponent(form.dataset.id),
+     {banco:form.elements.banco.value.trim(),saldo:form.elements.saldo.value});
+   if(dialog.isConnected&&api===contasBancariasApiClient){
+    dialog.close();await loadContasBancarias(api);
+   }
+  }catch(error){if(dialog.isConnected)status.textContent=error?.message||"Não foi possível salvar a conta.";}
+  finally{submit.disabled=false;cancel.disabled=false;}
+ });
  if(contasBancariasApiClient)void loadContasBancarias(contasBancariasApiClient);
 }
 let councilApiClient=null,councilItems=[],councilRequestSequence=0,councilRequestController=null,councilEditingId=null;
@@ -3296,7 +3343,7 @@ function appendTrashAction(wrap,cadastro,item,api,refresh,report){
  wrap.append(button,feedback);
 }
 
-const trashCatalogs=[["moradores","Moradores"],["fornecedores","Fornecedores"],["empregados","Empregados"],["estoque","Estoque"],["conselheiros","Conselheiros"]];
+const trashCatalogs=[["moradores","Moradores"],["fornecedores","Fornecedores"],["empregados","Empregados"],["estoque","Estoque"],["conselheiros","Conselheiros"],["contas_bancarias","Contas Bancárias / Caixa"]];
 let trashApi=null;
 window.addEventListener("bravo:session-ready",event=>{
  trashApi=event.detail?.api??null;
