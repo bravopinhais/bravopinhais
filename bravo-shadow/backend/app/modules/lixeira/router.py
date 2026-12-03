@@ -1,6 +1,8 @@
+from datetime import datetime
 from enum import StrEnum
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import BaseModel
 
 from app.core.audit import AuditEvent
 from app.core.authentication import get_current_principal
@@ -31,6 +33,49 @@ def _storage(request: Request):
     if connection_factory is None or audit is None:
         raise HTTPException(503, "Armazenamento de cadastros indisponível.")
     return connection_factory, audit
+
+
+
+class RegistroExcluido(BaseModel):
+    id: str
+    nome: str
+    excluido_em: datetime
+
+
+_NOMES = {
+    Cadastro.MORADORES: "nome",
+    Cadastro.FORNECEDORES: "razao_social",
+    Cadastro.EMPREGADOS: "nome",
+    Cadastro.ESTOQUE: "item",
+}
+
+
+@router.get("/{cadastro}", response_model=list[RegistroExcluido])
+def list_trash(
+    cadastro: Cadastro,
+    request: Request,
+    principal: AuthenticatedPrincipal = Depends(get_current_principal),
+):
+    require_capability(principal, f"{cadastro}:read")
+    require_capability(principal, f"{cadastro}:delete")
+    connection_factory, audit = _storage(request)
+    with PostgresUnitOfWork(connection_factory) as uow:
+        with uow.connection.cursor() as cursor:
+            cursor.execute(
+                f"SELECT id, {_NOMES[cadastro]}, excluido_em FROM bravo_shadow.{cadastro.value} "
+                "WHERE excluido_em IS NOT NULL ORDER BY excluido_em DESC, id"
+            )
+            result = [
+                RegistroExcluido(id=item_id, nome=name, excluido_em=deleted_at)
+                for item_id, name, deleted_at in cursor.fetchall()
+            ]
+        audit.append_in_transaction(uow.connection, AuditEvent(
+            actor_subject=principal.subject.strip(),
+            action=f"{cadastro}:lixeira",
+            entity_type=cadastro.value,
+            request_id=request.state.request_id,
+        ))
+    return result
 
 
 @router.post("/{cadastro}/{item_id}/{acao}", status_code=204, response_class=Response)

@@ -141,6 +141,7 @@ try{
 .record-card-filter{margin:10px 0}.record-card-filter label{display:grid;gap:5px;max-width:340px}
 @media print{.record-card-filter{display:none}}
 @media screen{.record-cards tbody tr:not(:focus-within){content-visibility:auto;contain-intrinsic-block-size:auto 65px}}
+.trash-record{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:10px}.trash-record strong{overflow-wrap:anywhere}.trash-record button{margin-inline-start:auto}
 </style>
 </head>
 <body>
@@ -185,6 +186,7 @@ try{
     <button data-module="usuarios"><span class="ico">♙</span>Gestão de Usuários</button>
     <button data-module="configuracoes"><span class="ico">⚙</span>Configurações</button>
     <button data-module="direitos_autorais"><span class="ico">§</span>Contratos e Direitos Autorais</button>
+    <button data-module="lixeira"><span class="ico" aria-hidden="true">▤</span>Lixeira</button>
     <button data-module="privacidade"><span class="ico">⛨</span>Privacidade e LGPD</button>
   </nav>
   
@@ -213,6 +215,7 @@ try{
 </div>
 <script>
 const modules={
+ lixeira:{name:"Lixeira",title:"Lixeira de cadastros",desc:"Consulte e restaure cadastros excluídos."},
 dashboard:{name:"Dashboard",title:"Visão geral",desc:"Acompanhe os principais indicadores do condomínio."},
 condominio:{name:"Condomínio & Conselho",title:"Condomínio & Conselho",desc:"Dados institucionais, concessionárias e composição do conselho."},
 plano_contas:{name:"Plano de Contas",title:"Plano de Contas",desc:"Estrutura de classificação gerencial de receitas e despesas."},
@@ -249,6 +252,7 @@ function hasBravoCapability(capability){
  return Boolean(bravoCurrentUser&&Array.isArray(bravoCurrentUser.capabilities)&&bravoCurrentUser.capabilities.includes(capability));
 }
 function canReadBravoModule(moduleId){
+ if(moduleId==="lixeira")return ["moradores","fornecedores","empregados","estoque"].some(id=>hasBravoCapability(id+":read")&&hasBravoCapability(id+":delete"));
  const required=MODULE_READ_CAPABILITIES[moduleId];
  return !bravoCurrentUser||!required||required.some(hasBravoCapability);
 }
@@ -3236,6 +3240,70 @@ function privacidadeView(){
  </section>`;
 }
 
+
+const trashCatalogs=[["moradores","Moradores"],["fornecedores","Fornecedores"],["empregados","Empregados"],["estoque","Estoque"]];
+let trashApi=null;
+window.addEventListener("bravo:session-ready",event=>{
+ trashApi=event.detail?.api??null;
+ if(moduloAtual==="lixeira"&&canReadBravoModule("lixeira"))trashView();
+});
+window.addEventListener("bravo:session-ended",()=>{trashApi=null;});
+function trashView(){
+ const view=document.getElementById("view");
+ view.innerHTML='<section class="panel"><div class="field"><label for="trash-catalog">Cadastro</label><select id="trash-catalog"></select></div><p role="status" id="trash-status" class="api-status"></p><div id="trash-items"></div></section>';
+ const catalog=document.getElementById("trash-catalog");
+ const status=document.getElementById("trash-status");
+ const items=document.getElementById("trash-items");
+ const api=trashApi;
+ const permitted=trashCatalogs.filter(([id])=>hasBravoCapability(id+":read")&&hasBravoCapability(id+":delete"));
+ for(const [id,label] of permitted)catalog.add(new Option(label,id));
+ if(!api||!permitted.length){
+  catalog.disabled=true;
+  status.textContent="A lixeira não está disponível para este acesso.";
+  return;
+ }
+ let requestSequence=0;
+ const dateFormat=new Intl.DateTimeFormat("pt-BR",{dateStyle:"short",timeStyle:"short",timeZone:"America/Sao_Paulo"});
+ async function refresh(){
+  const seq=++requestSequence,id=catalog.value;
+  const active=()=>seq===requestSequence&&items.isConnected&&api===trashApi&&moduloAtual==="lixeira";
+  status.textContent="Consultando a lixeira…";
+  items.replaceChildren();
+  try{
+   const records=await api.get("/api/v1/lixeira/"+id);
+   if(!active())return;
+   if(!Array.isArray(records))throw Error("Não foi possível carregar a lixeira.");
+   status.textContent=records.length?"":"Nenhum cadastro na lixeira.";
+   for(const item of records){
+    const card=document.createElement("article");
+    card.className="panel trash-record";
+    const name=document.createElement("strong");
+    name.textContent=item.nome;
+    const date=document.createElement("span");
+    date.className="api-status";
+    date.textContent="Excluído em "+dateFormat.format(new Date(item.excluido_em));
+    const button=document.createElement("button");
+    button.type="button";button.className="action-btn";button.textContent="Restaurar";
+    button.addEventListener("click",async()=>{
+     if(!active()||button.disabled)return;
+     button.disabled=true;
+     try{
+      await api.post("/api/v1/lixeira/"+id+"/"+encodeURIComponent(item.id)+"/restaurar");
+      if(active())await refresh();
+     }catch(error){
+      if(active())status.textContent=error?.message||"Não foi possível restaurar o cadastro.";
+     }finally{button.disabled=false;}
+    });
+    card.append(name,date,button);items.append(card);
+   }
+  }catch(error){
+   if(active())status.textContent=error?.message||"Não foi possível consultar a lixeira.";
+  }
+ }
+ catalog.addEventListener("change",()=>void refresh());
+ void refresh();
+}
+
 function openModule(id){
  const item=modules[id];if(!item)return;
  const preview=document.getElementById("documentos-preview");if(preview?.open)preview.close();
@@ -3272,6 +3340,7 @@ function openModule(id){
  if(id==="relatorios"){location.hash=id;relatoriosView();if(relatoriosApiClient)void loadDre(relatoriosApiClient);return}
  if(id==="configuracoes"){location.hash=id;configuracoesView();return}
  if(id==="direitos_autorais"){location.hash=id;direitosAutoraisView();return}
+ if(id==="lixeira"){location.hash=id;trashView();return}
  if(id==="privacidade"){location.hash=id;privacidadeView();return}
  view.innerHTML='<section class="panel module-view"><div><div class="big-icon">◇</div><span class="eyebrow">Módulo de gestão</span><h2>'+item.title+'</h2><p>'+item.desc+'</p><span class="tag">Funcionalidade indisponível</span></div></section>';
  location.hash=id;
