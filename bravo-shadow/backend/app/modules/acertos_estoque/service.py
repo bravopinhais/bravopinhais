@@ -69,7 +69,10 @@ class AcertosEstoqueService:
         if data.motivoId:
             if self.reason_service is None:
                 raise HTTPException(status_code=400, detail="Vínculo de motivo não está configurado.")
-            reason_name = self.reason_service.get(data.motivoId).nome
+            reason = self.reason_service.get(data.motivoId)
+            if reason.inativo:
+                raise HTTPException(status_code=409, detail="Este motivo está inativo. Selecione um motivo ativo.")
+            reason_name = reason.nome
 
         current = product.quantidade
         if self.movement_repository is None and data.tipo == "Saída" and data.quantidade > current:
