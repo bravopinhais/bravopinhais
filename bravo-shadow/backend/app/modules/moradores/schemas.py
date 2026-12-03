@@ -38,3 +38,4 @@ class MoradorResumo(BaseModel):
     apartamento: str
     nome: str
     condicao: str = ""
+    temPet: bool = False

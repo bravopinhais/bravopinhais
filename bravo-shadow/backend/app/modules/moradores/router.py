@@ -54,10 +54,20 @@ def list_residents(
     bloco: str | None = None,
     busca: str | None = None,
     condicao: str | None = None,
+    tem_pet: bool | None = None,
     actor: AuthenticatedPrincipal = Depends(require_capability_dependency("moradores:read")),
 ) -> list[MoradorResumo]:
     audit_resident_read(request, actor, "list")
-    return [MoradorResumo(id=item.id, bloco=item.bloco, apartamento=item.apartamento, nome=item.nome, condicao=item.condicao) for item in get_service(request).list(bloco=bloco, busca=busca, condicao=condicao)]
+    items = get_service(request).list(bloco=bloco, busca=busca, condicao=condicao)
+    summaries = []
+    for item in items:
+        has_pet = bool(item.petNome.strip())
+        if tem_pet is None or has_pet == tem_pet:
+            summaries.append(MoradorResumo(
+                id=item.id, bloco=item.bloco, apartamento=item.apartamento,
+                nome=item.nome, condicao=item.condicao, temPet=has_pet,
+            ))
+    return summaries
 
 
 @router.get("/exclusao/status")

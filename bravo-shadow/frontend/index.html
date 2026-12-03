@@ -136,6 +136,8 @@ try{
 .mor-details-dialog::backdrop{background:rgba(0,0,0,.65)}
 .mor-card-feedback:empty{display:none}
 @media(max-width:540px){.mor-details-dialog #mor-form{grid-template-columns:1fr!important}}
+.record-card-filter{margin:10px 0}.record-card-filter label{display:grid;gap:5px;max-width:340px}
+@media print{.record-card-filter{display:none}}
 </style>
 </head>
 <body>
@@ -1339,7 +1341,7 @@ function moradoresApplyPermissions(){
  const save=form.querySelector('button[type="submit"]');if(save){save.hidden=moradorReadOnly;save.disabled=!allowed;save.textContent=moradorEditingId?"Salvar alterações":"Salvar morador";}
  const block=document.getElementById("mor-filter-block"),search=document.getElementById("mor-filter-search"),filter=document.getElementById("mor-filter-submit");
  if(block)block.disabled=!moradoresCan("read");if(search)search.disabled=!moradoresCan("read");if(filter)filter.disabled=!moradoresCan("read");
- const condition=document.getElementById("mor-filter-condition");if(condition)condition.disabled=!moradoresCan("read");
+ for(const id of ["mor-filter-condition","mor-filter-pet"]){const field=document.getElementById(id);if(field)field.disabled=!moradoresCan("read");}
  for(const id of ["mor-csv","mor-preview"]){const node=document.getElementById(id);if(node)node.disabled=moradoresImportBusy||!moradoresPreviewPermission();}
 }
 function moradoresRenderIndicators(){
@@ -1405,10 +1407,10 @@ function moradoresRenderRows(){
  moradoresRenderIndicators();
  for(const id of ["mor-export","mor-print"]){const el=document.getElementById(id);if(el)el.disabled=!moradoresCanExport();}
  const tbody=document.getElementById("mor-rows");if(!tbody)return;tbody.replaceChildren();
- if(!moradoresItems.length){const row=document.createElement("tr"),cell=document.createElement("td");cell.colSpan=5;cell.className="empty-state";cell.textContent=moradoresLoaded?"Nenhum morador encontrado para os filtros informados.":"Dados indisponíveis ou em carregamento.";row.append(cell);tbody.append(row);return;}
+ if(!moradoresItems.length){const row=document.createElement("tr"),cell=document.createElement("td");cell.colSpan=6;cell.className="empty-state";cell.textContent=moradoresLoaded?"Nenhum morador encontrado para os filtros informados.":"Dados indisponíveis ou em carregamento.";row.append(cell);tbody.append(row);return;}
  for(const item of moradoresItems){
   const row=document.createElement("tr");
-  for(const value of [item.bloco,item.apartamento,item.nome,item.condicao||"Não informada"]){const cell=document.createElement("td");cell.textContent=value;row.append(cell);}
+  for(const value of [item.bloco,item.apartamento,item.nome,item.condicao||"Não informada",item.temPet===true?"Tem pet":item.temPet===false?"Sem pet informado":"Não informado"]){const cell=document.createElement("td");cell.textContent=value;row.append(cell);}
   const actions=document.createElement("td"),wrap=document.createElement("div");wrap.className="row-actions";
   if(moradoresCan("read")){
    const view=document.createElement("button");view.type="button";view.className="action-btn";view.textContent="Visualizar";
@@ -1425,6 +1427,7 @@ async function moradoresLoad(api){
  const bloco=(document.getElementById("mor-filter-block")?.value||"").trim(),busca=(document.getElementById("mor-filter-search")?.value||"").trim();
  const condition=document.getElementById("mor-filter-condition")?.value||"";
  const params=new URLSearchParams();if(bloco)params.set("bloco",bloco);if(busca)params.set("busca",busca);if(condition)params.set("condicao",condition);
+ const pet=document.getElementById("mor-filter-pet")?.value;if(pet)params.set("tem_pet",pet);
  const path="/api/v1/moradores"+(params.toString()?"?"+params.toString():"");
  moradoresLoaded=false;moradoresDeleteEnabled=false;moradoresItems=[];moradoresRenderRows();
  moradoresSetStatus("Consultando moradores autorizados…");
@@ -1556,10 +1559,11 @@ function moradoresView(){
    <div class="field"><label for="mor-filter-block">Bloco</label><input id="mor-filter-block" name="bloco" placeholder="Todos os blocos" disabled></div>
    <div class="field"><label for="mor-filter-search">Nome ou apartamento</label><input id="mor-filter-search" name="busca" placeholder="Pesquisar cadastro" disabled></div>
    <div class="field"><label for="mor-filter-condition">Condição de ocupação</label><select id="mor-filter-condition" disabled><option value="">Todas</option><option value="Proprietário">Proprietário</option><option value="Inquilino">Inquilino</option><option value="__unknown__">Não informada</option></select></div>
+   <div class="field"><label for="mor-filter-pet">Pet</label><select id="mor-filter-pet" disabled><option value="">Todos</option><option value="true">Tem pet</option><option value="false">Sem pet informado</option></select></div>
    <div style="grid-column:1/-1;display:flex;justify-content:flex-end;gap:8px"><button type="button" id="mor-filter-clear" class="action-btn">Limpar filtros</button><button type="button" id="mor-filter-submit" class="action-btn primary" disabled>Pesquisar</button></div>
   </form>
   <div class="api-toolbar"><button type="button" id="mor-export" class="action-btn" disabled>Exportar CSV</button><button type="button" id="mor-print" class="action-btn" disabled>Imprimir / PDF</button></div>
-  <div class="data-table-wrap"><table class="data-table record-cards" role="table"><caption>Moradores por unidade — sem CPF/RG e contatos</caption><thead><tr><th scope="col">Bloco</th><th scope="col">Apartamento</th><th scope="col">Morador</th><th scope="col">Condição</th><th scope="col">Ações</th></tr></thead><tbody id="mor-rows"><tr><td colspan="5" class="empty-state">Aguardando consulta autenticada. Nenhum dado fictício será exibido.</td></tr></tbody></table></div>
+  <div class="data-table-wrap"><table class="data-table record-cards" role="table"><caption>Moradores por unidade — sem CPF/RG e contatos</caption><thead><tr><th scope="col">Bloco</th><th scope="col">Apartamento</th><th scope="col">Morador</th><th scope="col">Condição</th><th scope="col">Pet</th><th scope="col">Ações</th></tr></thead><tbody id="mor-rows"><tr><td colspan="6" class="empty-state">Aguardando consulta autenticada. Nenhum dado fictício será exibido.</td></tr></tbody></table></div>
   <p class="form-hint">A API retorna somente identificador, bloco, apartamento, nome e condição nesta listagem. Os demais dados são obtidos por consulta individual autenticada.</p>
  </section>
  <section class="panel" style="margin-top:16px">
@@ -1587,9 +1591,9 @@ function moradoresView(){
  document.getElementById("mor-export").addEventListener("click",moradoresExportCSV);
  document.getElementById("mor-print").addEventListener("click",moradoresPrintReport);
  document.getElementById("mor-filter-form").addEventListener("submit",event=>{event.preventDefault();if(moradoresApiClient&&moradoresCan("read"))void moradoresLoad(moradoresApiClient);});
- document.getElementById("mor-filter-condition").addEventListener("change",()=>{if(moradoresApiClient&&moradoresCan("read"))void moradoresLoad(moradoresApiClient);});
+ for(const id of ["mor-filter-condition","mor-filter-pet"])document.getElementById(id).addEventListener("change",()=>{if(moradoresApiClient&&moradoresCan("read"))void moradoresLoad(moradoresApiClient);});
  document.getElementById("mor-filter-submit").addEventListener("click",()=>{if(moradoresApiClient)void moradoresLoad(moradoresApiClient);});
- document.getElementById("mor-filter-clear").addEventListener("click",()=>{document.getElementById("mor-filter-block").value="";document.getElementById("mor-filter-search").value="";document.getElementById("mor-filter-condition").value="";if(moradoresApiClient)void moradoresLoad(moradoresApiClient);});
+ document.getElementById("mor-filter-clear").addEventListener("click",()=>{document.getElementById("mor-filter-block").value="";document.getElementById("mor-filter-search").value="";document.getElementById("mor-filter-condition").value="";document.getElementById("mor-filter-pet").value="";if(moradoresApiClient)void moradoresLoad(moradoresApiClient);});
  moradoresApplyPermissions();if(moradoresApiClient)void moradoresLoad(moradoresApiClient);
 }
 window.addEventListener("bravo:session-ready",event=>{
@@ -3353,6 +3357,22 @@ if(location.hash&&modules[location.hash.slice(1)])openModule(location.hash.slice
 <script>
 (() => {
  const view=document.getElementById("view");
+ const filters=new WeakMap();
+ const existingSearch=new Set(["mor-rows","council-rows","for-rows","est-rows","emp-rows","pc-rows","fin-rows","usr-rows","documentos-rows"]);
+ const normalize=value=>value.toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+ function filterRecords(table){
+  const rows=[...table.tBodies].flatMap(body=>[...body.rows]).filter(row=>!row.querySelector(".empty-state"));
+  const {input,result}=filters.get(table);
+  const term=normalize(input.value.trim());
+  let visible=0;
+  for(const row of rows){
+   const searchable=[...row.cells].filter(cell=>!cell.hasAttribute("data-record-actions")).map(cell=>cell.textContent).join(" ");
+   row.hidden=Boolean(term)&&!normalize(searchable).includes(term);
+   if(!row.hidden)visible++;
+  }
+  const message=term?(visible?visible+" de "+rows.length+" registros":"Nenhum registro corresponde à busca."):"";
+  if(result.textContent!==message)result.textContent=message;
+ }
  function labelRecords(){
   for(const table of view.querySelectorAll(".record-cards")){
    const labels=[...table.querySelectorAll("thead th")].map(header=>header.textContent.trim());
@@ -3368,6 +3388,25 @@ if(location.hash&&modules[location.hash.slice(1)])openModule(location.hash.slice
       else cell.dataset.recordLabel=labels[index];
      }
     }
+   }
+   if(![...table.tBodies].some(body=>existingSearch.has(body.id))){
+    if(!filters.has(table)){
+     const container=document.createElement("div");
+     container.className="field record-card-filter";
+     const label=document.createElement("label");
+     label.textContent="Buscar nestes cartões";
+     const input=document.createElement("input");
+     input.type="search";
+     label.append(input);
+     const result=document.createElement("span");
+     result.className="api-status";
+     result.setAttribute("role","status");
+     container.append(label,result);
+     table.before(container);
+     filters.set(table,{input,result});
+     input.addEventListener("input",()=>filterRecords(table));
+    }
+    filterRecords(table);
    }
   }
  }
