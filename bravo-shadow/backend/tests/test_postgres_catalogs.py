@@ -69,7 +69,7 @@ def factory(connection):
 
 
 def test_categories_repository_maps_and_inserts_catalog_entries():
-    connection = Connection(row=("cat_1", "Manutenção"))
+    connection = Connection(row=("cat_1", "Manutenção", False))
     repository = PostgresCategoriasRepository(factory(connection))
 
     assert repository.get("cat_1") == Categoria(id="cat_1", nome="Manutenção")
@@ -324,3 +324,37 @@ def test_catalog_create_audit_failure_rolls_back_insert(repository_type, item):
     assert connection.commits == 0
     assert connection.rollbacks == 1
     assert connection.closed == 1
+
+
+@pytest.mark.parametrize("repository_type", [PostgresCategoriasRepository, PostgresMotivosAcertoRepository])
+@pytest.mark.parametrize("inactive", [True, False])
+def test_catalog_status_change_and_audit_share_transaction(repository_type, inactive):
+    connection = Connection()
+    sink = AuditSink()
+    event = object()
+    repository = repository_type(factory(connection))
+    repository.set_inactive_audited("catalog_1", inactive, event, sink)
+    sql, params = connection.calls[0]
+    assert "inativado_em" in sql
+    assert params == (inactive, "catalog_1")
+    assert sink.events == [event]
+    assert sink.connection is connection
+    assert connection.commits == 1
+
+
+@pytest.mark.parametrize("repository_type", [PostgresCategoriasRepository, PostgresMotivosAcertoRepository])
+def test_catalog_status_change_rolls_back_when_audit_fails(repository_type):
+    connection = Connection()
+    sink = AuditSink(fail=True)
+    repository = repository_type(factory(connection))
+    with pytest.raises(RuntimeError, match="audit insert failed"):
+        repository.set_inactive_audited("catalog_1", True, object(), sink)
+    assert connection.commits == 0
+    assert connection.rollbacks == 1
+
+
+@pytest.mark.parametrize("repository_type", [PostgresCategoriasRepository, PostgresMotivosAcertoRepository])
+def test_catalog_inactive_state_is_read_from_database(repository_type):
+    connection = Connection(row=("catalog_1", "Histórico", True))
+    repository = repository_type(factory(connection))
+    assert repository.get("catalog_1").inativo is True
