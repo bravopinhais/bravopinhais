@@ -1966,6 +1966,7 @@ function renderPlanoContasRows(){
   const actions=document.createElement("td"),wrap=document.createElement("div");wrap.className="row-actions";
   if(planoContasCan("update")){const edit=document.createElement("button");edit.type="button";edit.className="action-btn";edit.textContent="Editar";edit.dataset.pcAction="edit";edit.dataset.pcId=item.id;wrap.append(edit);}
   else{const label=document.createElement("span");label.className="form-hint";label.textContent="Somente leitura";wrap.append(label);}
+  appendRecordViewAction(wrap,"plano_contas","Conta gerencial",[["Código",item.codigo],["Nome",item.nome],["Tipo",item.tipo],["Situação",item.inativo?"Inativo":"Ativo"]]);
   appendInactivationAction(wrap,"plano_contas",item,planoContasApiClient,loadPlanoContas);
   appendTrashAction(wrap,"plano_contas",item,planoContasApiClient,loadPlanoContas,planoContasStatus);
   actions.append(wrap);row.append(actions);tbody.append(row);
@@ -2313,6 +2314,7 @@ function renderFinanceiroRows(){
    row.append(cell);
   }
   const actions=document.createElement("td");
+  appendRecordViewAction(actions,"financeiro","Título financeiro",["Tipo","Conta","Histórico","Valor","Competência","Vencimento","Situação","Liquidação"].map((label,index)=>[label,index===1?(financeiroPlanAccounts.get(item.planoContaId)?.nome||"Conta não informada"):values[index]]));
   if(financeiroCan("update")&&Number.isSafeInteger(item.version)&&item.version>0){const edit=document.createElement("button");edit.type="button";edit.className="action-btn";edit.textContent="Editar";edit.disabled=financeiroSaving||!financeiroLoaded;edit.addEventListener("click",()=>financeiroOpenEditor(item));actions.append(edit);}
   if(financeiroCan("delete")){const del=document.createElement("button");del.type="button";del.className="action-btn";del.textContent="Excluir";del.disabled=financeiroSaving||!financeiroLoaded;del.addEventListener("click",()=>void financeiroDelete(item));actions.append(del);}
   if(!actions.childNodes.length)actions.textContent="Somente leitura";row.append(actions);tbody.append(row);
@@ -2773,6 +2775,7 @@ function usuariosRenderRows(){
   const tr=document.createElement("tr");
   for(const value of [user.nome,user.email,user.cargo,user.perfil,user.status]){const td=document.createElement("td");td.textContent=value;tr.append(td);}
   const actions=document.createElement("td");actions.className="table-actions";
+  appendRecordViewAction(actions,"usuarios","Usuário",[["Nome",user.nome],["E-mail",user.email],["Cargo",user.cargo],["Perfil",user.perfil],["Situação",user.status]]);
   if(usuariosCan("read")){
    const permissions=document.createElement("button");permissions.type="button";permissions.className="action-btn";
    permissions.textContent="Ver permissões";permissions.dataset.userAction="permissions";permissions.dataset.userId=user.id;
@@ -3479,6 +3482,7 @@ function documentosRenderRows(){
    actions.prepend(preview);
   }
   if(hasBravoCapability("documentos:update")&&hasBravoCapability("documentos:read")){for(const [label,metadata] of [["Editar informações",true],["Substituir arquivo",false]]){const edit=document.createElement("button");edit.type="button";edit.className="action-btn";edit.textContent=label;edit.addEventListener("click",()=>documentosStartReplacement(item,metadata));actions.append(edit);}}
+  appendRecordViewAction(actions,"documentos","Informações do documento",[["Pasta",item.pasta],["Título",item.titulo],["Arquivo",item.nomeArquivo],["Formato",documentosFormat(item)],["Situação",item.inativo?"Inativo":"Ativo"]]);
   appendInactivationAction(actions,"documentos",item,documentosApiClient,documentosLoad);
   appendTrashAction(actions,"documentos",item,documentosApiClient,documentosLoad,documentosSetStatus);
   actionCell.append(actions);row.append(actionCell);tbody.append(row);
