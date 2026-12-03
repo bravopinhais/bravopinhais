@@ -201,6 +201,14 @@ try{
  .content{max-width:1700px}
  .record-cards tbody tr{gap:10px 20px;padding:14px 18px}
 }
+.mobile-module-toggle{display:none}
+@media screen and (max-width:700px){
+ .sidebar[data-mobile-menu] .nav-label{display:none}
+ .sidebar[data-mobile-menu] .mobile-module-toggle{display:inline-flex;align-items:center;justify-content:center;gap:8px;width:max-content;min-height:44px;margin-block:8px}
+ .sidebar[data-mobile-menu="closed"] .nav{display:none}
+ .sidebar[data-mobile-menu="open"] .nav{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:5px;max-height:45vh;max-height:45dvh;overflow:auto;overscroll-behavior:contain}
+ .sidebar[data-mobile-menu="open"] .nav button{white-space:normal;overflow-wrap:anywhere}
+}
 </style>
 </head>
 <body>
@@ -226,7 +234,8 @@ try{
 <aside class="sidebar" aria-label="Navegação principal">
   <div class="brand"><div class="brand-mark" aria-hidden="true" style="background:#07182e"><svg width="100%" height="100%" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="15" fill="#07182e"/><path d="M32 7 53 15V32Q53 46 32 57 11 46 11 32V15Z" fill="none" stroke="#22d3ee" stroke-width="3"/><path d="M20 39V25H28V39M30 39V17H39V39M41 39V29H46V39" fill="none" stroke="#22d3ee" stroke-width="3" stroke-linejoin="round"/><path d="M18 41H47" stroke="#22d3ee" stroke-width="3"/></svg></div><div><strong>SGCondo</strong><small><span>GESTÃO CONDOMÍNIO</span></small></div></div>
   <div class="nav-label">Módulos</div>
-  <nav class="nav" id="navigation">
+  <button class="action-btn mobile-module-toggle" id="mobile-module-toggle" type="button" aria-controls="navigation" aria-expanded="false"><span aria-hidden="true">☰</span> Módulos</button>
+  <nav class="nav" id="navigation" aria-label="Módulos do condomínio">
     <button data-module="dashboard" aria-current="page"><span class="ico">◈</span>Dashboard</button>
     <button data-module="condominio"><span class="ico">⌂</span>Condomínio & Conselho</button>
     <button data-module="plano_contas"><span class="ico">▤</span>Plano de Contas</button>
@@ -3681,6 +3690,32 @@ if(location.hash&&modules[location.hash.slice(1)])openModule(location.hash.slice
    }
   }
  }).observe(view,{childList:true,subtree:true});
+})();
+</script>
+<script>
+(() => {
+ const toggle=document.getElementById("mobile-module-toggle");
+ const nav=document.getElementById("navigation");
+ if(!toggle||!nav)return;
+ const sidebar=nav.closest(".sidebar");
+ const mobile=window.matchMedia("(max-width:700px)");
+ function setOpen(open){
+  sidebar.dataset.mobileMenu=open?"open":"closed";
+  toggle.setAttribute("aria-expanded",String(open));
+  if(open)nav.querySelector('[aria-current="page"]')?.scrollIntoView({block:"nearest"});
+ }
+ setOpen(false);
+ toggle.addEventListener("click",()=>setOpen(toggle.getAttribute("aria-expanded")!=="true"));
+ nav.addEventListener("click",event=>{
+  if(mobile.matches&&event.target.closest("button[data-module]"))setOpen(false);
+ });
+ sidebar.addEventListener("keydown",event=>{
+  if(event.key!=="Escape"||!mobile.matches||toggle.getAttribute("aria-expanded")!=="true")return;
+  event.preventDefault();
+  setOpen(false);
+  toggle.focus();
+ });
+ mobile.addEventListener("change",()=>setOpen(false));
 })();
 </script>
 <script>window.BRAVO_SHADOW_CONFIG = Object.freeze({enabled:false,clientId:null,apiBase:window.location.origin});</script>
