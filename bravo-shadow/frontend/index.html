@@ -3347,6 +3347,33 @@ function catalogRenderRows(tbodyId,items,emptyText){
   const row=document.createElement("tr"),cell=document.createElement("td"),actions=document.createElement("td"),wrap=document.createElement("div");
   cell.textContent=item.nome;wrap.className="row-actions";
   appendRecordViewAction(wrap,key,category?"Pasta / categoria":"Motivo de estoque",[["Nome",item.nome]]);
+  if(api&&catalogCan(key,"update")&&typeof api.put==="function"){
+   const edit=document.createElement("button");edit.type="button";edit.className="action-btn";edit.textContent="Editar";
+   edit.addEventListener("click",()=>{
+    if(!edit.isConnected||api!==catalogApiClient||!catalogCan(key,"update"))return;
+    const dialog=document.createElement("dialog");dialog.className="panel";dialog.style.width="min(480px,92vw)";
+    const title=document.createElement("h2");title.textContent=category?"Editar categoria":"Editar motivo";
+    const form=document.createElement("form"),field=document.createElement("div"),label=document.createElement("label"),input=document.createElement("input");
+    field.className="field";label.textContent="Nome";label.htmlFor="catalog-edit-name";input.id="catalog-edit-name";input.required=true;input.maxLength=120;input.value=item.nome;field.append(label,input);
+    const actions=document.createElement("div");actions.className="row-actions";actions.style.marginTop="16px";actions.style.flexWrap="wrap";
+    const save=document.createElement("button"),cancel=document.createElement("button"),feedback=document.createElement("p");
+    save.type="submit";save.className="action-btn primary";save.textContent="Salvar alterações";cancel.type="button";cancel.className="action-btn";cancel.textContent="Cancelar";feedback.className="api-status";feedback.setAttribute("role","status");
+    const end=()=>{if(dialog.open)dialog.close();};
+    dialog.addEventListener("close",()=>{window.removeEventListener("bravo:session-ended",end);dialog.remove();if(edit.isConnected)edit.focus();},{once:true});
+    window.addEventListener("bravo:session-ended",end,{once:true});cancel.addEventListener("click",end);
+    form.addEventListener("submit",async event=>{
+     event.preventDefault();const nome=input.value.trim();if(!nome||save.disabled||api!==catalogApiClient||!catalogCan(key,"update"))return;
+     save.disabled=true;cancel.disabled=true;input.disabled=true;feedback.textContent="Salvando…";
+     try{
+      await api.put((category?"/api/v1/categorias/":"/api/v1/motivos-acerto-estoque/")+encodeURIComponent(item.id),{nome});
+      if(dialog.open)dialog.close();
+      if(api===catalogApiClient&&moduloAtual==="categorias"){await catalogLoad(api);catalogStatus(category?"pastas-category-status":"pastas-reason-status","Cadastro atualizado.","ok");}
+     }catch(error){if(dialog.isConnected)feedback.textContent=error?.status===403?"Acesso não autorizado.":"Não foi possível salvar a alteração.";}
+     finally{save.disabled=false;cancel.disabled=false;input.disabled=false;}
+    });
+    actions.append(cancel,save);form.append(field,feedback,actions);dialog.append(title,form);document.getElementById("view").append(dialog);dialog.showModal();input.focus();
+   });wrap.append(edit);
+  }
   if(api&&catalogCan(key,"delete")&&typeof api.delete==="function"){
    const button=document.createElement("button");button.type="button";button.className="action-btn danger";button.textContent="Excluir";
    button.addEventListener("click",async()=>{
