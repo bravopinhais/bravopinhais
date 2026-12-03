@@ -108,9 +108,11 @@ def test_document_category_link_and_restrict_delete():
     document = created.json()
     assert document["categoriaId"] == category.id
     assert document["pasta"] == "Atas"
+    app.state.services.categorias.set_inactive(category.id, True)
     with pytest.raises(HTTPException) as error:
         app.state.services.categorias.delete(category.id)
     assert error.value.status_code == 409
+    assert "vinculada" in error.value.detail
     assert client.delete("/api/v1/documentos/" + document["id"]).status_code == 204
     app.state.services.categorias.delete(category.id)
 def test_document_rejects_unknown_category():
