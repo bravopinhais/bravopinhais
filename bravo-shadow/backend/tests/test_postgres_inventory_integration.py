@@ -988,3 +988,64 @@ def test_stock_summary_and_private_photo_preserve_image(postgres_inventory_datab
     assert next(x for x in rows if x["id"] == no_photo.json()["id"])["temFotoCompactada"] is False
     app.dependency_overrides.clear()
     assert client.get(base + "/foto/" + product_id).status_code == 401
+
+
+def test_catalog_status_migration_preserves_existing_records(postgres_inventory_database):
+    from app.core.postgres_catalogs import PostgresCategoriasRepository, PostgresMotivosAcertoRepository
+    url = postgres_inventory_database
+    script = Path(__file__).resolve().parents[1] / "app/modules/categorias/inativacao_catalogos.sql"
+    with psycopg.connect(url, autocommit=True) as conn:
+        conn.execute("""
+            DO $$ BEGIN
+                IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'bravo_shadow_auth_preview') THEN
+                    CREATE ROLE bravo_shadow_auth_preview NOLOGIN NOBYPASSRLS;
+                END IF;
+            END $$;
+            GRANT USAGE ON SCHEMA bravo_shadow TO bravo_shadow_auth_preview;
+            GRANT INSERT ON bravo_shadow.audit_events TO bravo_shadow_auth_preview;
+            CREATE POLICY catalog_baseline_read ON bravo_shadow.categorias
+                FOR SELECT TO bravo_shadow_auth_preview USING (true);
+            CREATE POLICY catalog_baseline_read ON bravo_shadow.motivos_acerto
+                FOR SELECT TO bravo_shadow_auth_preview USING (true);
+            INSERT INTO bravo_shadow.categorias (id,nome) VALUES ('cat-old','Pasta original');
+            INSERT INTO bravo_shadow.motivos_acerto (id,nome) VALUES ('mot-old','Motivo original');
+            INSERT INTO bravo_shadow.documentos (id,titulo,nome_arquivo,arquivo_compactado_gzip,categoria_id)
+                VALUES ('doc-old','Documento histórico','ata.txt','fixture','cat-old');
+        """, prepare=False)
+        conn.execute(script.read_text(encoding="utf-8"), prepare=False)
+        conn.execute(script.read_text(encoding="utf-8"), prepare=False)
+
+    def restricted_connection():
+        conn = psycopg.connect(url, autocommit=True)
+        conn.execute("SET ROLE bravo_shadow_auth_preview")
+        conn.autocommit = False
+        return conn
+
+    # Audit constraints may be stricter than the new catalog actions: exercise
+    # the real sink rather than replacing it with an in-memory stub.
+    sink = PostgresAuditSink(restricted_connection)
+    for repository_type, key, entity, item_id in [
+        (PostgresCategoriasRepository, "categorias", "categoria", "cat-old"),
+        (PostgresMotivosAcertoRepository, "motivos_estoque", "motivo_estoque", "mot-old"),
+    ]:
+        repository = repository_type(restricted_connection)
+        original = repository.get(item_id)
+        assert original.inativo is False
+        def event(action):
+            return AuditEvent(actor_subject="synthetic-catalog", action=f"{key}:{action}",
+                              entity_type=entity, entity_id=item_id, outcome="success",
+                              request_id=f"test-{action}")
+        repository.replace_audited(item_id, original.model_copy(update={"nome": "Nome revisado"}), event("update"), sink)
+        repository.set_inactive_audited(item_id, True, event("deactivate"), sink)
+        assert repository.get(item_id).inativo is True
+        repository.set_inactive_audited(item_id, False, event("reactivate"), sink)
+        assert repository.get(item_id).nome == "Nome revisado"
+        assert repository.get(item_id).inativo is False
+
+    with psycopg.connect(url) as conn:
+        assert conn.execute("SELECT categoria_id FROM bravo_shadow.documentos WHERE id='doc-old'").fetchone()[0] == "cat-old"
+        for table in ("categorias", "motivos_acerto"):
+            for role in ("anon", "authenticated", "service_role"):
+                assert not conn.execute("SELECT has_any_column_privilege(%s, %s, 'UPDATE')", (role, "bravo_shadow." + table)).fetchone()[0]
+            assert not conn.execute("SELECT has_table_privilege('bravo_shadow_auth_preview', %s, 'DELETE')", ("bravo_shadow." + table,)).fetchone()[0]
+        assert conn.execute("SELECT count(*) FROM bravo_shadow.audit_events WHERE entity_id IN ('cat-old','mot-old')").fetchone()[0] == 6
