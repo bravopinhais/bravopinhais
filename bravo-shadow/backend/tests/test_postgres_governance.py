@@ -73,7 +73,7 @@ def test_condominio_repository_maps_all_legacy_fields():
 
 
 def test_conselheiros_repository_maps_and_persists_contract_fields():
-    connection = Connection(row=("cons_1", "Ana", "Síndica", "A-101", "41999990000"))
+    connection = Connection(row=("cons_1", "Ana", "Síndica", "A-101", "41999990000", False))
     repository = PostgresConselheirosRepository(factory(connection))
 
     item = repository.get("cons_1")
