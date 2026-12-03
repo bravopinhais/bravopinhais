@@ -2398,19 +2398,21 @@ window.addEventListener("bravo:session-ended",()=>{
 let dashboardApiClient = null;
 let dashboardRequestSequence = 0;
 let dashboardRequestController = null;
+let dashboardSummaryData = null;
+let dashboardCountFormatter, dashboardCurrencyFormatter;
 
 function formatDashboardCount(value){
  if(value===null||value===undefined||value==="")return "—";
  const number=Number(value);
  return Number.isSafeInteger(number)&&number>=0
-  ? new Intl.NumberFormat("pt-BR").format(number)
+  ? (dashboardCountFormatter ||= new Intl.NumberFormat("pt-BR")).format(number)
   : "—";
 }
 function formatDashboardCurrency(value){
  if(value===null||value===undefined||value==="")return "—";
  const number=Number(value);
  return Number.isFinite(number)
-  ? new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(number)
+  ? (dashboardCurrencyFormatter ||= new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"})).format(number)
   : "—";
 }
 function renderDashboardCharts(data){
@@ -2468,8 +2470,11 @@ async function loadDashboardSummary(api){
  const sequence=++dashboardRequestSequence;
  dashboardRequestController?.abort();
  dashboardRequestController=new AbortController();
- renderDashboardCharts(null);
- renderDashboardMonthly(null);
+ dashboardSummaryData=null;
+ const charts=document.getElementById("dash-finance-bars")?.closest("details");
+ const monthly=document.getElementById("dash-monthly")?.closest("details");
+ if(charts?.open)renderDashboardCharts(null);
+ if(monthly?.open)renderDashboardMonthly(null);
  document.querySelectorAll("[data-summary-field]").forEach(el=>{el.textContent="—";});
  status.textContent="Consultando resumo autorizado do Dashboard…";
  status.className="api-status";
@@ -2495,8 +2500,9 @@ async function loadDashboardSummary(api){
    const target=document.querySelector('[data-summary-field="'+key+'"]');
    if(target)target.textContent=value;
   });
-  renderDashboardCharts(data);
-  renderDashboardMonthly(data);
+  dashboardSummaryData=data;
+  if(charts?.open)renderDashboardCharts(data);
+  if(monthly?.open)renderDashboardMonthly(data);
   status.textContent="Indicadores atualizados";
   status.className="api-status ok";
  }catch(error){
@@ -2511,6 +2517,7 @@ async function loadDashboardSummary(api){
  }
 }
 function dashboardView(){
+ dashboardSummaryData=null;
  const view=document.getElementById("view");
  view.innerHTML=`<section class="panel dashboard-gate" aria-labelledby="dashboard-api-title">
   <div class="dashboard-gate-head"><div><h2 id="dashboard-api-title">Painel de gestão do Bravo</h2></div></div>
@@ -2547,6 +2554,13 @@ function dashboardView(){
 `;
 }
 
+// Process closed charts only when the user opens them.
+document.addEventListener("toggle",event=>{
+ const details=event.target;
+ if(!details?.open||moduloAtual!=="dashboard"||!hasBravoCapability("dashboard:read"))return;
+ if(document.getElementById("dash-finance-bars")?.closest("details")===details)renderDashboardCharts(dashboardSummaryData);
+ else if(document.getElementById("dash-monthly")?.closest("details")===details)renderDashboardMonthly(dashboardSummaryData);
+},true);
 window.addEventListener("bravo:session-ready",event=>{
  const api=event.detail?.api;
  if(!api||typeof api.get!=="function")return;
@@ -2555,6 +2569,7 @@ window.addEventListener("bravo:session-ready",event=>{
 });
 window.addEventListener("bravo:session-ended",()=>{
  dashboardApiClient=null;
+ dashboardSummaryData=null;
  dashboardRequestSequence+=1;
  dashboardRequestController?.abort();
  dashboardRequestController=null;
@@ -3708,7 +3723,7 @@ function openModule(id){
   document.getElementById("view").innerHTML='<section class="panel module-view" role="alert"><div><div class="big-icon">⛨</div><span class="eyebrow">Acesso restrito</span><h2>Permissão de consulta não concedida</h2><p>Seu perfil Bravo não possui a capacidade necessária para visualizar este módulo. Solicite a revisão do acesso a um administrador.</p><span class="tag">Acesso negado · sem consulta à API</span></div></section>';
   return;
  }
- moduloAtual=id;if(id!=="dashboard"){dashboardRequestSequence+=1;dashboardRequestController?.abort();dashboardRequestController=null;}if(id!=="financeiro"){financeiroRequestSequence+=1;financeiroRequestController?.abort();financeiroRequestController=null;}if(id!=="plano_contas"){planoContasRequestSequence+=1;planoContasRequestController?.abort();planoContasRequestController=null;}if(id!=="contas_bancarias"){contasBancariasRequestSequence+=1;contasBancariasRequestController?.abort();contasBancariasRequestController=null;}if(id!=="formas_monetarias"){formasMonetariasRequestSequence+=1;formasMonetariasRequestController?.abort();formasMonetariasRequestController=null;}if(id!=="relatorios"){relatoriosRequestSequence+=1;relatoriosRequestController?.abort();relatoriosRequestController=null;}if(id!=="compras_consumo"){comprasConsumoSequence+=1;comprasConsumoController?.abort();comprasConsumoController=null;}if(id!=="documentos"){documentosRequestSequence++;documentosCategorySequence++;documentosDownloadSequence++;documentosRequestController?.abort();documentosCategoryController?.abort();documentosDownloadController?.abort();documentosRequestController=null;documentosCategoryController=null;documentosDownloadController=null;}
+ moduloAtual=id;if(id!=="dashboard"){dashboardSummaryData=null;dashboardRequestSequence+=1;dashboardRequestController?.abort();dashboardRequestController=null;}if(id!=="financeiro"){financeiroRequestSequence+=1;financeiroRequestController?.abort();financeiroRequestController=null;}if(id!=="plano_contas"){planoContasRequestSequence+=1;planoContasRequestController?.abort();planoContasRequestController=null;}if(id!=="contas_bancarias"){contasBancariasRequestSequence+=1;contasBancariasRequestController?.abort();contasBancariasRequestController=null;}if(id!=="formas_monetarias"){formasMonetariasRequestSequence+=1;formasMonetariasRequestController?.abort();formasMonetariasRequestController=null;}if(id!=="relatorios"){relatoriosRequestSequence+=1;relatoriosRequestController?.abort();relatoriosRequestController=null;}if(id!=="compras_consumo"){comprasConsumoSequence+=1;comprasConsumoController?.abort();comprasConsumoController=null;}if(id!=="documentos"){documentosRequestSequence++;documentosCategorySequence++;documentosDownloadSequence++;documentosRequestController?.abort();documentosCategoryController?.abort();documentosDownloadController?.abort();documentosRequestController=null;documentosCategoryController=null;documentosDownloadController=null;}
  document.querySelectorAll("[data-module]").forEach(el=>{if(el.closest("#navigation")){if(el.dataset.module===id)el.setAttribute("aria-current","page");else el.removeAttribute("aria-current")}});
  document.getElementById("breadcrumb").textContent=item.name;
  document.getElementById("page-title").textContent=item.title;
