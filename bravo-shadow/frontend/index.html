@@ -392,6 +392,7 @@ function renderContasBancariasRows(){
    });
    wrap.append(edit);
   }
+  appendRecordViewAction(wrap,"contas_bancarias","Conta bancária",[["Banco",item.banco],["Saldo",formatContaBancariaSaldo(item.saldo)],["Situação",item.inativo?"Inativo":"Ativo"]]);
   appendInactivationAction(wrap,"contas_bancarias",item,contasBancariasApiClient,loadContasBancarias);
   appendTrashAction(wrap,"contas_bancarias",item,contasBancariasApiClient,loadContasBancarias,contasBancariasStatus);
   if(!wrap.children.length)cell.textContent="Somente leitura";
@@ -495,6 +496,7 @@ function councilRenderRows(){
   for(const value of [item.nome,item.cargo,item.BlocoAp||"—",item.telefone||"—",item.inativo?"Inativo":"Ativo"]){const cell=document.createElement("td");cell.textContent=value;row.append(cell);}
   const actions=document.createElement("td"),wrap=document.createElement("div");wrap.className="row-actions";
   if(councilCan("update")){const edit=document.createElement("button");edit.type="button";edit.className="action-btn";edit.textContent="Editar";edit.addEventListener("click",()=>councilStartEdit(item.id));wrap.append(edit);}
+  appendRecordViewAction(wrap,"conselheiros","Conselheiro",[["Nome",item.nome],["Cargo",item.cargo],["Unidade",item.BlocoAp||"—"],["Situação",item.inativo?"Inativo":"Ativo"]]);
   appendInactivationAction(wrap,"conselheiros",item,councilApiClient,councilLoad);
   appendTrashAction(wrap,"conselheiros",item,councilApiClient,councilLoad,councilStatus);
   actions.append(wrap);row.append(actions);tbody.append(row);
@@ -655,6 +657,7 @@ function fornecedoresRenderRows(){
   const state=document.createElement("td");state.textContent=item.inativo?"Inativo":"Ativo";row.append(state);
   const actions=document.createElement("td"),wrap=document.createElement("div");wrap.className="row-actions";
   if(fornecedoresCan("update")){const edit=document.createElement("button");edit.type="button";edit.className="action-btn";edit.textContent="Editar";edit.addEventListener("click",()=>fornecedoresStartEdit(item.id));wrap.append(edit);}
+  appendRecordViewAction(wrap,"fornecedores","Fornecedor",[["CNPJ",item.cnpj],["Razão social",item.razaoSocial],["Situação",item.inativo?"Inativo":"Ativo"]]);
   appendInactivationAction(wrap,"fornecedores",item,fornecedoresApiClient,fornecedoresLoad);
   appendTrashAction(wrap,"fornecedores",item,fornecedoresApiClient,fornecedoresLoad,fornecedoresSetStatus);
   actions.append(wrap);row.append(actions);tbody.append(row);
@@ -997,6 +1000,7 @@ function estoqueRenderRows(){
    toggle.addEventListener("click",()=>estoqueStartEdit(item.id,nextStatus));wrap.append(toggle);
   }
   if(estoqueCan("read")){const label=document.createElement("button");label.type="button";label.className="action-btn";label.textContent="Etiqueta";label.addEventListener("click",()=>estoquePrintLabels(item.id));wrap.append(label);}
+  appendRecordViewAction(wrap,"estoque","Produto",[["Descrição",item.item],["Etiqueta",item.etiqueta||"—"],["Marca",item.marca||"—"],["Setor",item.setor||"—"],["Quantidade",item.quantidade+" "+item.unidade],["Situação",item.status]]);
   appendTrashAction(wrap,"estoque",item,estoqueApiClient,estoqueLoad,estoqueSetStatus);
   actions.append(wrap);row.append(actions);tbody.append(row);
   estoqueSchedulePhoto(photoCell,item);
@@ -1472,6 +1476,7 @@ function empregadosRenderRows(){
   const state=document.createElement("td");state.textContent=item.inativo?"Inativo":"Ativo";row.append(state);
   const actions=document.createElement("td"),wrap=document.createElement("div");wrap.className="row-actions";
   if(empregadosCan("update")){const edit=document.createElement("button");edit.type="button";edit.className="action-btn";edit.textContent="Editar";edit.addEventListener("click",()=>empregadosStartEdit(item.id));wrap.append(edit);}
+  appendRecordViewAction(wrap,"empregados","Empregado",[["Nome",item.nome],["Cargo",item.cargo],["Empresa",item.empresa||"—"],["Situação",item.inativo?"Inativo":"Ativo"]]);
   appendInactivationAction(wrap,"empregados",item,empregadosApiClient,empregadosLoad);
   appendTrashAction(wrap,"empregados",item,empregadosApiClient,empregadosLoad,empregadosSetStatus);
   actions.append(wrap);row.append(actions);tbody.append(row);
@@ -2665,6 +2670,7 @@ function renderFormasMonetariasRows(){
    });
    wrap.append(edit);
   }
+  appendRecordViewAction(wrap,"formas_monetarias","Forma monetária",[["Nome",item.nome],["Multa",Number(item.multaPct).toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2})+"%"],["Situação",item.inativo?"Inativo":"Ativo"]]);
   appendInactivationAction(wrap,"formas_monetarias",item,formasMonetariasApiClient,loadFormasMonetarias);
   appendTrashAction(wrap,"formas_monetarias",item,formasMonetariasApiClient,loadFormasMonetarias,formasMonetariasStatus);
   if(!wrap.children.length)cell.textContent="Somente leitura";
@@ -3667,6 +3673,36 @@ function privacidadeView(){
 
 
 
+
+// Read-only record details; do not expose fields absent from the authorized list.
+function appendRecordViewAction(wrap,cadastro,title,fields){
+ if(!hasBravoCapability(cadastro+":read"))return;
+ const button=document.createElement("button");
+ button.type="button";button.className="action-btn";button.textContent="Visualizar";
+ button.addEventListener("click",()=>{
+  if(!button.isConnected||!hasBravoCapability(cadastro+":read"))return;
+  const dialog=document.createElement("dialog");
+  dialog.className="panel";
+  dialog.style.width="min(520px,92vw)";
+  dialog.style.maxHeight="85vh";
+  dialog.style.overflowY="auto";
+  const heading=document.createElement("h2");heading.textContent=title;
+  const list=document.createElement("dl");
+  for(const [label,value] of fields){
+   const term=document.createElement("dt");term.textContent=label;term.style.fontWeight="600";
+   const detail=document.createElement("dd");detail.textContent=String(value??"—");detail.style.margin="4px 0 12px";detail.style.overflowWrap="anywhere";
+   list.append(term,detail);
+  }
+  const close=document.createElement("button");close.type="button";close.className="action-btn";close.textContent="Fechar";close.addEventListener("click",()=>dialog.close());
+  const cleanup=()=>{window.removeEventListener("bravo:session-ended",end);dialog.remove();if(button.isConnected)button.focus();};
+  const end=()=>{if(dialog.open)dialog.close();else cleanup();};
+  dialog.addEventListener("close",cleanup,{once:true});
+  window.addEventListener("bravo:session-ended",end,{once:true});
+  dialog.append(heading,list,close);document.getElementById("view").append(dialog);
+  dialog.showModal();close.focus();
+ });
+ wrap.append(button);
+}
 
 function appendInactivationAction(wrap,cadastro,item,api,refresh){
  if(!api||!hasBravoCapability(cadastro+":read")||!hasBravoCapability(cadastro+":update"))return;
