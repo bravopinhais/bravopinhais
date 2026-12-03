@@ -92,7 +92,9 @@ class MotivosAcertoService:
             return item
 
     def delete(self, item_id: str, *, actor: AuthenticatedPrincipal | None = None, request_id: str | None = None) -> None:
-        self.get(item_id)
+        current = self.get(item_id)
+        if not current.inativo:
+            raise HTTPException(status_code=409, detail="Inative o cadastro antes de excluí-lo.")
         if self._has_adjustment_references(item_id):
             raise HTTPException(status_code=409, detail="Não é possível excluir um motivo utilizado em acertos de estoque.")
         if self.audit_sink is not None:
