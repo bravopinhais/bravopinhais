@@ -868,7 +868,7 @@ function estoqueLevel(item){
  return "Adequado";
 }
 function estoqueApplyPermissions(){
- for(const id of ["est-checklist","est-export","est-export-status","est-labels"]){const el=document.getElementById(id);if(el)el.disabled=!estoqueApiClient||!estoqueCan("read");}
+ for(const id of ["est-checklist","est-history","est-export","est-export-status","est-labels"]){const el=document.getElementById(id);if(el)el.disabled=!estoqueApiClient||!estoqueCan("read");}
  const form=document.getElementById("est-form");if(!form)return;
  const allowed=estoqueCan(estoqueEditingId?"update":"create");
  const scanCode=document.getElementById("est-scan-code");if(scanCode)scanCode.disabled=!estoqueApiClient||!allowed;
@@ -1155,7 +1155,7 @@ function estoqueChecklist(){
  const old=document.getElementById("est-checklist-dialog");if(old)old.remove();
  const dialog=document.createElement("dialog");dialog.id="est-checklist-dialog";
  Object.assign(dialog.style,{width:"min(760px,94vw)",maxHeight:"90vh",overflow:"auto",background:"var(--panel,#171b22)",color:"var(--text,#e5e7eb)",border:"1px solid var(--line,#475569)",borderRadius:"16px",padding:"20px"});
- dialog.innerHTML='<h2>Checklist de entrega e devolução</h2><p>Conferência dos produtos ativos por setor.</p><form id="est-checklist-form" class="api-form" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div class="field"><label>Salão / setor<select name="sector"></select></label></div><div class="field"><label>Tipo de vistoria<select name="moment"><option>Entrega antes do uso</option><option>Devolução após o uso</option><option>Conferência de rotina</option></select></label></div><div class="field"><label>Data<input type="date" name="date" required></label></div><div class="field"><label>Morador responsável<input name="resident" maxlength="120"></label></div><div class="field"><label>Bloco / unidade<input name="unit" maxlength="60"></label></div><div class="field"><label>Reserva / evento<input name="event" maxlength="120"></label></div><div class="field" style="grid-column:1/-1"><label>Observações gerais<textarea name="notes" rows="3" maxlength="1200"></textarea></label></div><div style="grid-column:1/-1;overflow:auto" id="est-checklist-preview"></div><div style="grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="action-btn" id="est-checklist-close">Fechar</button><button type="submit" class="action-btn primary">Gerar checklist / PDF</button></div></form>';
+ dialog.innerHTML='<h2>Checklist de entrega e devolução</h2><p>Conferência dos produtos ativos por setor.</p><form id="est-checklist-form" class="api-form" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div class="field"><label>Salão / setor<select name="sector"></select></label></div><div class="field"><label>Tipo de vistoria<select name="moment"><option>Entrega antes do uso</option><option>Devolução após o uso</option><option>Conferência de rotina</option></select></label></div><div class="field"><label>Data<input type="date" name="date" required></label></div><div class="field"><label>Morador responsável<input name="resident" maxlength="120"></label></div><div class="field"><label>Bloco / unidade<input name="unit" maxlength="60"></label></div><div class="field"><label>Reserva / evento<input name="event" maxlength="120"></label></div><div class="field" style="grid-column:1/-1"><label>Observações gerais<textarea name="notes" rows="3" maxlength="1200"></textarea></label></div><div style="grid-column:1/-1;overflow:auto" id="est-checklist-preview"></div><div style="grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="action-btn" id="est-checklist-close">Fechar</button><button type="button" class="action-btn primary" id="est-checklist-save" disabled>Salvar vistoria</button><button type="submit" class="action-btn">Gerar checklist / PDF</button></div><p id="est-checklist-message" role="status" aria-live="polite" style="grid-column:1/-1"></p></form>';
  document.body.append(dialog);
  const form=dialog.querySelector("form"), fields=form.elements;
  for(const sector of sectors)fields.sector.add(new Option(sector,sector));
@@ -1165,6 +1165,25 @@ function estoqueChecklist(){
  const now=new Date();fields.date.value=[now.getFullYear(),String(now.getMonth()+1).padStart(2,"0"),String(now.getDate()).padStart(2,"0")].join("-");
  const selected=()=>items.filter(i=>(i.setor||"Geral / Não definido")===fields.sector.value).sort((a,b)=>String(a.item).localeCompare(String(b.item),"pt-BR"));
  const checks=new Map();
+ const api=estoqueApiClient, save=dialog.querySelector("#est-checklist-save"), message=dialog.querySelector("#est-checklist-message");
+ let saved=false,busy=false,attemptId=null;
+ save.disabled=!estoqueCan("create")||!globalThis.crypto?.randomUUID;
+ if(!estoqueCan("create"))message.textContent="Seu perfil permite consultar e imprimir, mas não registrar vistorias.";
+ dialog.addEventListener("cancel",event=>{if(busy)event.preventDefault();});
+ save.onclick=async()=>{
+  if(saved||busy||api!==estoqueApiClient||!estoqueCan("create"))return;
+  if(!form.reportValidity())return;
+  const chosen=selected().filter(item=>checks.get(item.id)?.include);
+  if(!chosen.length){message.textContent="Selecione pelo menos um produto.";return;}
+  if(chosen.some(item=>{const v=checks.get(item.id);return v.quantity===""||!v.status;})){message.textContent="Preencha a quantidade conferida e a situação de todos os produtos selecionados.";return;}
+  if(!attemptId)attemptId=crypto.randomUUID();
+  const payload={id:attemptId,setor:fields.sector.value,data_vistoria:fields.date.value,tipo:fields.moment.value,morador:fields.resident.value.trim(),unidade:fields.unit.value.trim(),evento:fields.event.value.trim(),observacoes:fields.notes.value.trim(),itens:chosen.map(item=>{const v=checks.get(item.id);return {produto_id:item.id,quantidade_conferida:v.quantity,situacao:v.status,observacoes:v.notes};})};
+  busy=true;const controls=[...form.querySelectorAll("input,select,textarea,button")].map(el=>[el,el.disabled]);controls.forEach(([el])=>el.disabled=true);
+  message.textContent="Registrando vistoria…";
+  try{await api.post("/api/v1/estoque/vistorias",payload);if(api!==estoqueApiClient||!dialog.isConnected)return;saved=true;message.textContent="Vistoria registrada. Consulte o histórico para visualizar o registro salvo.";}
+  catch(error){if(api!==estoqueApiClient||!dialog.isConnected)return;message.textContent=error?.status===409?"Esta identificação já foi registrada. Confira o histórico antes de repetir.":error?.status===403?"Seu perfil não possui autorização para registrar vistorias.":"Não foi possível confirmar o salvamento. Confira o histórico antes de tentar novamente.";}
+  finally{busy=false;if(dialog.isConnected){controls.forEach(([el,disabled])=>el.disabled=disabled);if(saved){for(const el of form.querySelectorAll("input,select,textarea"))el.disabled=true;for(const el of dialog.querySelectorAll("#est-checklist-preview button"))el.disabled=true;}save.disabled=saved||api!==estoqueApiClient||!estoqueCan("create");}}
+ };
  const preview=()=>{
   const div=dialog.querySelector("#est-checklist-preview");div.replaceChildren();
   const products=selected(), title=document.createElement("strong");title.textContent=products.length+" itens ativos";div.append(title);
@@ -1207,6 +1226,41 @@ function estoqueChecklist(){
  });
  dialog.showModal();
 }
+async function estoqueHistoricoVistorias(){
+ const api=estoqueApiClient;if(!api||!estoqueCan("read"))return;
+ const old=document.getElementById("est-history-dialog");if(old)old.remove();
+ const dialog=document.createElement("dialog");dialog.id="est-history-dialog";
+ Object.assign(dialog.style,{width:"min(760px,94vw)",maxHeight:"90vh",overflow:"auto",background:"var(--panel,#171b22)",color:"var(--text,#e5e7eb)",border:"1px solid var(--line,#475569)",borderRadius:"16px",padding:"20px"});
+ const add=(tag,text,parent)=>{const el=document.createElement(tag);el.textContent=String(text??"");parent.append(el);return el;};
+ add("h2","Histórico de vistorias",dialog);const status=add("p","Consultando registros…",dialog);status.setAttribute("role","status");
+ const host=document.createElement("div");dialog.append(host);
+ const nav=document.createElement("div");nav.style.cssText="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px";dialog.append(nav);
+ const btn=(text,handler)=>{const b=add("button",text,nav);b.type="button";b.className="action-btn";b.onclick=handler;return b;};
+ let offset=0,loading=false;
+ const back=btn("Anterior",()=>load(Math.max(0,offset-20))),next=btn("Próxima",()=>load(offset+20));btn("Fechar",()=>dialog.close());back.disabled=next.disabled=true;
+ const load=async(start)=>{
+  if(loading||api!==estoqueApiClient||!estoqueCan("read"))return;
+  loading=true;back.disabled=next.disabled=true;status.textContent="Consultando registros…";
+  try{
+   const data=await api.get("/api/v1/estoque/vistorias?limit=21&offset="+start);
+   if(!dialog.isConnected||api!==estoqueApiClient)return;
+   if(!Array.isArray(data))throw Error("Resposta inválida");
+   offset=start;host.replaceChildren();status.textContent=data.length?"Vistorias registradas · página "+(Math.floor(offset/20)+1):"Nenhuma vistoria encontrada.";
+   for(const v of data.slice(0,20)){
+    const card=document.createElement("details");card.style.cssText="border:1px solid var(--line,#475569);border-radius:12px;padding:12px;margin:8px 0";host.append(card);
+    add("summary",String(v.data_vistoria)+" · "+v.setor+" · "+v.tipo,card);
+    add("p","Morador: "+(v.morador||"—")+" | Unidade: "+(v.unidade||"—"),card);
+    add("p","Reserva / evento: "+(v.evento||"—"),card);
+    add("p","Observações: "+(v.observacoes||"—"),card);
+    for(const i of Array.isArray(v.itens)?v.itens:[]){const line=document.createElement("div");line.style.cssText="padding:8px 0;border-top:1px solid var(--line,#475569)";card.append(line);add("strong",i.item+" | "+(i.etiqueta||"Sem código"),line);add("p","Esperada: "+i.quantidade_esperada+" · Conferida: "+(i.quantidade_conferida??"—")+" "+(i.unidade||"")+" · "+(i.situacao||"A conferir"),line);if(i.observacoes)add("p",i.observacoes,line);}
+   }
+   back.disabled=offset===0;next.disabled=data.length<=20;
+  }catch(error){if(dialog.isConnected&&api===estoqueApiClient){status.textContent="Não foi possível consultar o histórico.";back.disabled=offset===0;}}
+  finally{loading=false;}
+ };
+ dialog.addEventListener("close",()=>dialog.remove(),{once:true});document.body.append(dialog);dialog.showModal();void load(0);
+}
+window.addEventListener("bravo:session-ended",()=>{for(const id of ["est-history-dialog","est-checklist-dialog"])document.getElementById(id)?.remove();});
 function estoqueView(){
  const view=document.getElementById("view");
  view.innerHTML=`<section class="panel">
@@ -1238,7 +1292,7 @@ function estoqueView(){
   <p class="form-hint">Quantidades aceitam até três casas decimais; valor unitário, duas. A edição de saldo com histórico de movimentações é bloqueada pelo serviço. Fotos JPEG, PNG e WebP de até 10 MB são redimensionadas e compactadas antes de salvar. A foto anterior é mantida se não houver seleção de novo arquivo.</p>
  </section>
  <section class="panel" style="margin-top:16px">
-  <div class="api-toolbar"><div><strong style="font-size:13px">Visão geral do inventário</strong><div class="api-status">Indicadores dependem da consulta autenticada</div></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button id="est-checklist" class="action-btn" type="button" disabled>Checklist de vistoria</button><button id="est-export" class="action-btn" type="button" disabled>Exportar CSV</button><button id="est-labels" class="action-btn" type="button" disabled>Imprimir etiquetas</button></div></div>
+  <div class="api-toolbar"><div><strong style="font-size:13px">Visão geral do inventário</strong><div class="api-status">Indicadores dependem da consulta autenticada</div></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button id="est-checklist" class="action-btn" type="button" disabled>Checklist de vistoria</button><button id="est-history" class="action-btn" type="button" disabled>Histórico de vistorias</button><button id="est-export" class="action-btn" type="button" disabled>Exportar CSV</button><button id="est-labels" class="action-btn" type="button" disabled>Imprimir etiquetas</button></div></div>
   <details style="margin:12px 0"><summary style="cursor:pointer;font-weight:700">Alertas inteligentes de estoque</summary><div id="est-smart-alerts" aria-live="polite" style="font-size:12px"></div></details>
   <div class="stats-grid" style="margin:12px 0"><div class="stat-card"><span>Estoque adequado</span><strong id="est-count-ok">—</strong></div><div class="stat-card"><span>Estoque crítico</span><strong id="est-count-low">—</strong></div><div class="stat-card"><span>Estoque excedente</span><strong id="est-count-high">—</strong></div></div>
   <div class="api-form" style="grid-template-columns:repeat(3,minmax(0,1fr));align-items:end">
@@ -1260,6 +1314,7 @@ function estoqueView(){
   </ul>
  </section>`;
  document.getElementById("est-checklist").addEventListener("click",estoqueChecklist);
+ document.getElementById("est-history").addEventListener("click",estoqueHistoricoVistorias);
  document.getElementById("est-export").addEventListener("click",estoqueExportSector);
  document.getElementById("est-labels").addEventListener("click",()=>estoquePrintLabels());
  document.getElementById("est-scan-code").addEventListener("click",()=>void estoqueScan("est-etiqueta"));
