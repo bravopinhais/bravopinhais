@@ -65,7 +65,7 @@ def test_moradores_repository_maps_sensitive_and_optional_fields():
     connection = Connection(row=(
         "mor_1", "A", "101", "Ana", "ana@example.test",
         "11999990000", "00000000000", "Luna", "12",
-        "Inquilino", "Proprietário Exemplo", "11999991111",
+        "Inquilino", "Proprietário Exemplo", "11999991111", False,
     ))
     repository = PostgresMoradoresRepository(factory(connection))
 
@@ -97,7 +97,7 @@ def test_fornecedores_repository_inserts_and_updates_legacy_fields():
 def test_empregados_repository_preserves_emergency_contact_fields():
     connection = Connection(row=(
         "emp_1", "Carlos", "Zelador", "Condomínio", "Rua A",
-        "11988887777", "Maria", "11977776666",
+        "11988887777", "Maria", "11977776666", False,
     ))
     repository = PostgresEmpregadosRepository(factory(connection))
 
@@ -111,7 +111,7 @@ def test_empregados_repository_preserves_emergency_contact_fields():
 
 
 def test_bank_accounts_repository_preserves_reported_balance():
-    connection = Connection(row=("cb_1", "Banco Exemplo", Decimal("1234.56")))
+    connection = Connection(row=("cb_1", "Banco Exemplo", Decimal("1234.56"), False))
     repository = PostgresContasBancariasRepository(factory(connection))
 
     item = repository.get("cb_1")
