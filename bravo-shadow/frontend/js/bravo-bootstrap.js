@@ -16,7 +16,7 @@ if (root) {
   root.replaceChildren(status);
 
   const config = window.BRAVO_SHADOW_CONFIG;
-  const disabledMessage = "Login Google bloqueado: API HTTPS e configuração Shadow ainda não confirmadas.";
+  const disabledMessage = "O acesso está indisponível no momento. Tente novamente mais tarde.";
 
   function showStatus(message, state = "") {
     status.textContent = message;
@@ -28,20 +28,20 @@ if (root) {
       throw new Error(disabledMessage);
     }
     if (typeof value.clientId !== "string" || !value.clientId.trim()) {
-      throw new Error("Client ID Google ausente.");
+      throw new Error(disabledMessage);
     }
     if (typeof value.apiBase !== "string" || !value.apiBase.trim()) {
-      throw new Error("URL HTTPS da API Shadow ausente.");
+      throw new Error(disabledMessage);
     }
 
     const api = new URL(value.apiBase);
     const local = ["localhost", "127.0.0.1"].includes(api.hostname);
     if (api.protocol !== "https:" && !(local && api.protocol === "http:")) {
-      throw new Error("A API Shadow precisa usar HTTPS.");
+      throw new Error(disabledMessage);
     }
     if (api.origin !== window.location.origin || api.pathname !== "/" ||
         api.search || api.hash || api.username || api.password) {
-      throw new Error("A API deve usar a mesma origem HTTPS desta homologação.");
+      throw new Error(disabledMessage);
     }
     return { clientId: value.clientId.trim(), apiBase: api.origin };
   }
@@ -103,7 +103,7 @@ if (root) {
     if (user?.status !== "Ativo" || typeof user.email !== "string" ||
         typeof user.profile !== "string" || !Array.isArray(user.capabilities) ||
         user.capabilities.some(value => typeof value !== "string")) {
-      throw new Error("A API não confirmou o cadastro no Bravo.");
+      throw new Error("O Bravo não conseguiu confirmar o cadastro.");
     }
 
     const offlineOwner = user.email.trim().toLowerCase();

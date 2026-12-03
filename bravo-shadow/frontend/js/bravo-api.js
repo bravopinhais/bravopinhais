@@ -299,7 +299,7 @@ export function createBravoApiClient({ apiBase, getAuthorizationHeader, onExpire
     } catch (error) {
       if (error?.name === "AbortError") throw error;
       if (cadastro) showSaveFeedback("Conexão instável. Não foi possível confirmar a gravação. Confira o cadastro antes de tentar novamente.", true);
-      throw new BravoApiError("Não foi possível comunicar com a API Shadow.");
+      throw new BravoApiError("Não foi possível conectar ao Bravo. Tente novamente.");
     }
 
     if (browserSession && response.status === 401) onExpired();
@@ -316,7 +316,9 @@ export function createBravoApiClient({ apiBase, getAuthorizationHeader, onExpire
       if (contentType.includes("application/json")) {
         try { errorBody = await response.json(); } catch {}
       }
-      const detail = typeof errorBody?.detail === "string" ? errorBody.detail : "A API recusou a operação.";
+      const detail = response.status >= 500
+        ? "O Bravo não conseguiu concluir a operação agora. Tente novamente em instantes."
+        : typeof errorBody?.detail === "string" ? errorBody.detail : "Não foi possível concluir a operação.";
       throw new BravoApiError(detail, { status: response.status, requestId });
     }
 

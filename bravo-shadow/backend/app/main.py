@@ -154,9 +154,14 @@ def create_app(
                     "Não foi possível persistir auditoria de falha; request_id=%s",
                     request_id,
                 )
+        route = request.scope.get("route")
+        route_template = getattr(route, "path", None) or "desconhecida"
+        sqlstate = getattr(exc, "sqlstate", None)
+        if not isinstance(sqlstate, str) or len(sqlstate) != 5 or not sqlstate.isascii() or not sqlstate.isalnum():
+            sqlstate = "-"
         logging.getLogger("bravo.api").error(
-            "Falha inesperada na requisição; request_id=%s",
-            request_id,
+            "Falha interna; rota=%s tipo=%s sqlstate=%s request_id=%s",
+            route_template, type(exc).__name__, sqlstate, request_id,
         )
         response = JSONResponse(
             status_code=500,
