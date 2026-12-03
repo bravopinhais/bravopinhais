@@ -11,3 +11,4 @@ class CategoriaInput(BaseModel):
 
 class Categoria(CategoriaInput):
     id: str
+    inativo: bool = False
