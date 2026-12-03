@@ -1748,11 +1748,18 @@ async function moradoresLoad(api){
  moradoresLoaded=false;moradoresDeleteEnabled=false;moradoresItems=[];moradoresRenderRows();
  moradoresSetStatus("Consultando moradores autorizados…");
  try{
-  const data=await api.get(path,{signal:moradoresRequestController.signal});
-  if(sequence!==moradoresRequestSequence||moduloAtual!=="moradores")return;
-  if(!Array.isArray(data)||data.some(item=>!item||["id","bloco","apartamento","nome"].some(key=>typeof item[key]!=="string")))throw new Error("A API retornou uma lista de moradores inválida.");
+  const signal=moradoresRequestController.signal;
+  // The list and deletion policy are independent; fail closed on policy errors.
+  const listRequest=api.get(path,{signal});
+  const deletionPolicy=moradoresCan("delete")
+   ? api.get("/api/v1/moradores/exclusao/status",{signal}).then(flag=>flag?.habilitada===true,()=>false)
+   : Promise.resolve(false);
+  const [data,deleteEnabled]=await Promise.all([listRequest,deletionPolicy]);
+  if(sequence!==moradoresRequestSequence||api!==moradoresApiClient||moduloAtual!=="moradores")return;
+  if(!Array.isArray(data)||data.some(item=>!item||["id","bloco","apartamento","nome"].some(key=>typeof item[key]!=="string")))throw new Error("Não foi possível carregar a lista de moradores.");
+  moradoresDeleteEnabled=deleteEnabled&&moradoresCan("delete");
   moradoresItems=data;moradoresLoaded=true;moradoresRenderRows();
-  if(moradoresCan("delete")){try{const flag=await api.get("/api/v1/moradores/exclusao/status",{signal:moradoresRequestController.signal});if(sequence!==moradoresRequestSequence||api!==moradoresApiClient||moduloAtual!=="moradores")return;moradoresDeleteEnabled=flag?.habilitada===true;moradoresRenderRows();}catch{if(sequence!==moradoresRequestSequence||moduloAtual!=="moradores")return;moradoresDeleteEnabled=false;}}moradoresSetStatus(data.length+" morador(es) localizado(s) · lista sem CPF/RG ou contatos","ok");
+  moradoresSetStatus(data.length+" morador(es) localizado(s)","ok");
  }catch(error){
   if(error?.name==="AbortError"||sequence!==moradoresRequestSequence)return;
   moradoresLoaded=false;moradoresItems=[];moradoresRenderRows();moradoresSetStatus(error?.status===403?"Seu perfil não tem permissão para esta ação.":error?.status===401?"Sessão expirada. Entre novamente.":(error?.message||"Não foi possível consultar moradores."),"err");
