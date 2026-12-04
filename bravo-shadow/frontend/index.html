@@ -465,6 +465,7 @@ async function loadContasBancarias(api){
   contasBancariasItems=[];renderContasBancariasRows();
   status.textContent=error?.status===403?"Seu perfil não tem permissão para consultar as contas.":error?.status===401?"Sessão não autorizada ou expirada. Entre novamente.":(error?.message||"Não foi possível consultar as contas bancárias.");
   status.className="api-status err";
+  offerReadRetry("cb-status","contas_bancarias",error,()=>{if(api===contasBancariasApiClient)return loadContasBancarias(api);});
  }
 }
 window.addEventListener("bravo:session-ready",event=>{const api=event.detail?.api;if(!api||typeof api.get!=="function")return;contasBancariasApiClient=api;if(moduloAtual==="contas_bancarias")void loadContasBancarias(api);});
@@ -624,6 +625,7 @@ async function condominioLoad(api){
   if(error?.name==="AbortError"||sequence!==condominioRequestSequence)return;
   condominioRecord=null;condominioRenderFields({});
   condominioStatus(error?.status===403?"Seu perfil não tem permissão para esta ação.":error?.status===401?"Sessão expirada. Entre novamente.":(error?.message||"Não foi possível consultar o condomínio."),"err");
+  offerReadRetry("cond-status","condominio",error,()=>{if(document.getElementById("cond-form")&&!document.getElementById("cond-form").hidden){return;}if(api===condominioApiClient)return condominioLoad(api);});
  }finally{condominioApplyPermissions();}
 }
 async function condominioSave(event){
@@ -2062,6 +2064,7 @@ async function loadPlanoContas(api=planoContasApiClient){
   if(error?.name==="AbortError"||sequence!==planoContasRequestSequence)return;
   planoContasAccounts=[];renderPlanoContasRows();
   planoContasStatus(error?.status===403?"Seu perfil não possui permissão para consultar o plano de contas.":error?.status===401?"Sessão não autorizada ou expirada. Entre novamente.":(error?.message||"Não foi possível consultar o Plano de Contas."),"err");
+  offerReadRetry("pc-status","plano_contas",error,()=>{if(api===planoContasApiClient)return loadPlanoContas(api);});
  }finally{if(planoContasRequestController===controller)planoContasRequestController=null;planoContasApplyPermissions();}
 }
 function planoContasResetForm(){
@@ -2462,6 +2465,7 @@ async function loadFinanceiroTitles(api){
     :(error?.message||"Não foi possível consultar os títulos financeiros.");
   status.textContent=message;
   status.className="api-status err";
+  offerReadRetry("fin-status","financeiro",error,()=>{if(api===financeiroApiClient)return loadFinanceiroTitles(api);});
  }
 }
 function bindFinanceiroFilters(){
@@ -2787,6 +2791,7 @@ async function loadFormasMonetarias(api){
   formasMonetariasItems=[];renderFormasMonetariasRows();
   status.textContent=error?.status===403?"Seu perfil não tem permissão para consultar as formas monetárias.":error?.status===401?"Sessão não autorizada ou expirada. Entre novamente.":(error?.message||"Não foi possível consultar as formas monetárias.");
   status.className="api-status err";
+  offerReadRetry("fm-status","formas_monetarias",error,()=>{if(api===formasMonetariasApiClient)return loadFormasMonetarias(api);});
  }
 }
 window.addEventListener("bravo:session-ready",event=>{const api=event.detail?.api;if(!api||typeof api.get!=="function")return;formasMonetariasApiClient=api;if(moduloAtual==="formas_monetarias")void loadFormasMonetarias(api);});
@@ -3091,7 +3096,8 @@ async function loadComprasConsumo(api){
  const sequence=++comprasConsumoSequence;comprasConsumoController?.abort();comprasConsumoController=new AbortController();
  comprasConsumoClearReport();comprasConsumoSetStatus("Consultando relatório autorizado…");const button=document.getElementById("cc-query");if(button)button.disabled=true;
  try{const report=await api.get(comprasConsumoQueryPath(),{signal:comprasConsumoController.signal});if(sequence!==comprasConsumoSequence||moduloAtual!=="compras_consumo")return;renderComprasConsumoReport(report);}
- catch(error){if(error?.name==="AbortError"||sequence!==comprasConsumoSequence)return;comprasConsumoSetStatus(error?.status===403?"Seu perfil não tem permissão para esta ação.":error?.status===401?"Sessão expirada. Entre novamente.":(error?.message||"Não foi possível consultar o relatório."),"err");}
+ catch(error){if(error?.name==="AbortError"||sequence!==comprasConsumoSequence)return;comprasConsumoSetStatus(error?.status===403?"Seu perfil não tem permissão para esta ação.":error?.status===401?"Sessão expirada. Entre novamente.":(error?.message||"Não foi possível consultar o relatório."),"err");
+  offerReadRetry("cc-status","compras_consumo",error,()=>{if(api===comprasConsumoApiClient)return loadComprasConsumo(api);});}
  finally{comprasConsumoApplyPermissions();}
 }
 async function exportComprasConsumo(api){
@@ -3583,6 +3589,7 @@ async function loadDre(api){
   if(error?.name==="AbortError"||sequence!==relatoriosRequestSequence)return;
   renderDreUnavailable("Consulta indisponível. Nenhum total foi presumido.");
   status.textContent=error?.status===403?"Seu perfil não possui permissão para consultar os relatórios.":error?.status===401?"Sessão não autorizada ou expirada. Entre novamente.":(error?.message||"Não foi possível consultar a DRE.");status.className="api-status err";
+  offerReadRetry("dre-status","relatorios",error,()=>{if(api===relatoriosApiClient)return loadDre(api);});
  }
 }
 function relatoriosView(){
