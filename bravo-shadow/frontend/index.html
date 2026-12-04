@@ -245,6 +245,27 @@ try{
  .login-header,.login-brand{min-width:0}
  .login-brand strong{overflow-wrap:anywhere}
 }
+
+/* Accessible theme-aware foregrounds; preserve the dedicated print palette. */
+@media screen {
+ :root{--on-accent:#071311;--success:#8de2d5;--danger:#ff9a9a;--warning:#fbbf24;--link:#8de2d5;--panel:var(--s1)}
+ :root[data-theme=light]{--on-accent:#ffffff;--success:#08695f;--danger:#a61b29;--warning:#805300;--link:#075985;--panel:var(--s1)}
+ .nav-label,.footer{color:var(--muted)}
+ .api-status.ok{color:var(--success)}
+ .api-status.err,.action-btn.danger{color:var(--danger)}
+ .action-btn.primary,.skip-link{color:var(--on-accent)}
+ .panel,.data-table,.record-cards,.module-card,dialog{color:var(--text)}
+ dialog{background:var(--s1);border-color:var(--line)}
+ :is(.api-form,dialog,.field,.record-card-filter) :is(input:not([type=checkbox]):not([type=radio]),select,textarea){background-color:var(--bg);color:var(--text);border:1px solid var(--line2);border-radius:9px;padding:9px 11px;font:inherit;max-width:100%}
+ :is(input,textarea)::placeholder{color:var(--muted);opacity:1}
+ select option{background:var(--s1);color:var(--text)}
+ :is(input,select,textarea):disabled{color:var(--muted);opacity:1;-webkit-text-fill-color:var(--muted)}
+ .action-btn:disabled{opacity:1;background:var(--s2);color:var(--muted);border-color:var(--line)}
+ :is(.panel,dialog,.login-privacy) a:not(.action-btn){color:var(--link)}
+ #bravo-login-gate .login-action .api-status.ok{color:var(--success)}
+ #bravo-login-gate .login-action .api-status.err{color:var(--danger)}
+}
+
 </style>
 </head>
 <body>
@@ -996,7 +1017,7 @@ function estoqueRenderAlerts(){
  const list=document.createElement("div");list.style.maxHeight="340px";list.style.overflowY="auto";
  for(const issue of issues){
   const row=document.createElement("div");Object.assign(row.style,{padding:"10px",borderBottom:"1px solid var(--line,#475569)"});
-  const label=document.createElement("strong");label.textContent=issue.label+" — "+issue.item.item;label.style.color=issue.rank<2?"#f87171":issue.rank===2?"#fbbf24":"var(--text,#e5e7eb)";
+  const label=document.createElement("strong");label.textContent=issue.label+" — "+issue.item.item;label.style.color=issue.rank<2?"var(--danger)":issue.rank===2?"var(--warning)":"var(--text)";
   const detail=document.createElement("div");detail.textContent=(issue.item.setor||"Geral")+" · Saldo: "+issue.item.quantidade+" "+issue.item.unidade+" · "+issue.detail;
   row.append(label,detail);
   if(estoqueCan("update")){const edit=document.createElement("button");edit.className="action-btn";edit.type="button";edit.textContent="Revisar cadastro";edit.onclick=()=>estoqueStartEdit(issue.item.id);row.append(edit);}
