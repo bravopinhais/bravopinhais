@@ -2628,24 +2628,7 @@ function offerReadRetry(statusId, moduleId, error, retry){
  },{once:true});
  status.append(button);
 }
-async function loadDashboardSummary(api){
- const status=document.getElementById("dashboard-status");
- if(!status||!api||typeof api.get!=="function")return;
- const sequence=++dashboardRequestSequence;
- dashboardRequestController?.abort();
- dashboardRequestController=new AbortController();
- dashboardSummaryData=null;
- const charts=document.getElementById("dash-finance-bars")?.closest("details");
- const monthly=document.getElementById("dash-monthly")?.closest("details");
- if(charts?.open)renderDashboardCharts(null);
- if(monthly?.open)renderDashboardMonthly(null);
- document.querySelectorAll("[data-summary-field]").forEach(el=>{el.textContent="—";});
- status.textContent="Consultando resumo autorizado do Dashboard…";
- status.className="api-status";
- try{
-  const data=await api.get("/api/v1/dashboard/resumo",{signal:dashboardRequestController.signal});
-  if(sequence!==dashboardRequestSequence||moduloAtual!=="dashboard")return;
-  if(!data||typeof data!=="object")throw new Error("Não foi possível carregar os indicadores.");
+function renderDashboardIndicators(data){
   const values={
    total_titulos_receber:formatDashboardCount(data.total_titulos_receber),
    total_titulos_pagar:formatDashboardCount(data.total_titulos_pagar),
@@ -2664,6 +2647,26 @@ async function loadDashboardSummary(api){
    const target=document.querySelector('[data-summary-field="'+key+'"]');
    if(target)target.textContent=value;
   });
+}
+async function loadDashboardSummary(api){
+ const status=document.getElementById("dashboard-status");
+ if(!status||!api||typeof api.get!=="function")return;
+ const sequence=++dashboardRequestSequence;
+ dashboardRequestController?.abort();
+ dashboardRequestController=new AbortController();
+ const charts=document.getElementById("dash-finance-bars")?.closest("details");
+ const monthly=document.getElementById("dash-monthly")?.closest("details");
+ const cached=dashboardSummaryData;
+ if(cached)renderDashboardIndicators(cached);
+ if(charts?.open)renderDashboardCharts(cached);
+ if(monthly?.open)renderDashboardMonthly(cached);
+ status.textContent=cached?"Atualizando indicadores · exibindo última consulta":"Carregando indicadores…";
+ status.className="api-status";
+ try{
+  const data=await api.get("/api/v1/dashboard/resumo",{signal:dashboardRequestController.signal});
+  if(sequence!==dashboardRequestSequence||moduloAtual!=="dashboard")return;
+  if(!data||typeof data!=="object")throw new Error("Não foi possível carregar os indicadores.");
+  renderDashboardIndicators(data);
   dashboardSummaryData=data;
   if(charts?.open)renderDashboardCharts(data);
   if(monthly?.open)renderDashboardMonthly(data);
@@ -2676,13 +2679,13 @@ async function loadDashboardSummary(api){
    :error?.status===401
     ?"Sessão não autorizada ou expirada. Entre novamente."
     :(error?.message||"Não foi possível consultar o Dashboard.");
-  status.textContent=message;
+  if(error?.status===401||error?.status===403){dashboardSummaryData=null;document.querySelectorAll("[data-summary-field]").forEach(el=>el.textContent="—");if(charts?.open)renderDashboardCharts(null);if(monthly?.open)renderDashboardMonthly(null);}
+  status.textContent=dashboardSummaryData?"Última consulta exibida · atualização indisponível":message;
   status.className="api-status err";
   offerReadRetry("dashboard-status","dashboard",error,()=>{if(api===dashboardApiClient)return loadDashboardSummary(api);});
  }
 }
 function dashboardView(){
- dashboardSummaryData=null;
  const view=document.getElementById("view");
  view.innerHTML=`<section class="panel dashboard-gate" aria-labelledby="dashboard-api-title">
   <div class="dashboard-gate-head"><div><h2 id="dashboard-api-title">Painel de gestão do Bravo</h2></div></div>
@@ -2729,6 +2732,7 @@ document.addEventListener("toggle",event=>{
 window.addEventListener("bravo:session-ready",event=>{
  const api=event.detail?.api;
  if(!api||typeof api.get!=="function")return;
+ if(dashboardApiClient!==api)dashboardSummaryData=null;
  dashboardApiClient=api;
  if(moduloAtual==="dashboard")void loadDashboardSummary(api);
 });
@@ -4001,7 +4005,7 @@ function openModule(id){
  if(id!=="categorias"&&catalogController){catalogSequence++;catalogController.abort();catalogController=null;}
  if(id!=="configuracoes"&&configuracoesController){configuracoesSequence++;configuracoesController.abort();configuracoesController=null;}
  if(id!=="usuarios"&&usuariosController){usuariosSequence++;usuariosController.abort();usuariosController=null;}
- if(id!=="dashboard"){dashboardSummaryData=null;dashboardRequestSequence+=1;dashboardRequestController?.abort();dashboardRequestController=null;}if(id!=="financeiro"){financeiroRequestSequence+=1;financeiroRequestController?.abort();financeiroRequestController=null;}if(id!=="plano_contas"){planoContasRequestSequence+=1;planoContasRequestController?.abort();planoContasRequestController=null;}if(id!=="contas_bancarias"){contasBancariasRequestSequence+=1;contasBancariasRequestController?.abort();contasBancariasRequestController=null;}if(id!=="formas_monetarias"){formasMonetariasRequestSequence+=1;formasMonetariasRequestController?.abort();formasMonetariasRequestController=null;}if(id!=="relatorios"){relatoriosRequestSequence+=1;relatoriosRequestController?.abort();relatoriosRequestController=null;}if(id!=="compras_consumo"){comprasConsumoSequence+=1;comprasConsumoController?.abort();comprasConsumoController=null;}if(id!=="documentos"){documentosRequestSequence++;documentosCategorySequence++;documentosDownloadSequence++;documentosRequestController?.abort();documentosCategoryController?.abort();documentosDownloadController?.abort();documentosRequestController=null;documentosCategoryController=null;documentosDownloadController=null;}
+ if(id!=="dashboard"){dashboardRequestSequence+=1;dashboardRequestController?.abort();dashboardRequestController=null;}if(id!=="financeiro"){financeiroRequestSequence+=1;financeiroRequestController?.abort();financeiroRequestController=null;}if(id!=="plano_contas"){planoContasRequestSequence+=1;planoContasRequestController?.abort();planoContasRequestController=null;}if(id!=="contas_bancarias"){contasBancariasRequestSequence+=1;contasBancariasRequestController?.abort();contasBancariasRequestController=null;}if(id!=="formas_monetarias"){formasMonetariasRequestSequence+=1;formasMonetariasRequestController?.abort();formasMonetariasRequestController=null;}if(id!=="relatorios"){relatoriosRequestSequence+=1;relatoriosRequestController?.abort();relatoriosRequestController=null;}if(id!=="compras_consumo"){comprasConsumoSequence+=1;comprasConsumoController?.abort();comprasConsumoController=null;}if(id!=="documentos"){documentosRequestSequence++;documentosCategorySequence++;documentosDownloadSequence++;documentosRequestController?.abort();documentosCategoryController?.abort();documentosDownloadController?.abort();documentosRequestController=null;documentosCategoryController=null;documentosDownloadController=null;}
  if(bravoCurrentUser&&!canReadBravoModule(id)){
   moduloAtual=id;
   document.getElementById("breadcrumb").textContent=item.name;
