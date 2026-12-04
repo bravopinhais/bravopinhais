@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Protocol
+from typing import Protocol, Callable, Any
+from types import SimpleNamespace
 
 
 class ListService(Protocol):
@@ -49,6 +50,7 @@ class DashboardService:
         fornecedores: ListService,
         empregados: ListService,
         documentos: ListService,
+        connection_factory: Callable[[], Any] | None = None,
     ) -> None:
         self._formas_monetarias = formas_monetarias
         self._plano_contas = plano_contas
@@ -58,8 +60,11 @@ class DashboardService:
         self._fornecedores = fornecedores
         self._empregados = empregados
         self._documentos = documentos
+        self._connection_factory = connection_factory
 
     def summary(self) -> DashboardSummary:
+        if self._connection_factory is not None:
+            return self._postgres_summary()
         # Uma leitura por serviço; nenhum dado pessoal ou texto de histórico é retornado.
         formas = self._formas_monetarias.list()
         contas = self._plano_contas.list()
@@ -70,6 +75,41 @@ class DashboardService:
         empregados = self._empregados.list()
         documentos = self._documentos.list()
 
+        return self._summarize(
+            (len(formas), len(contas), len(moradores), len(fornecedores), len(empregados), len(documentos)),
+            titulos, produtos,
+        )
+
+    def _postgres_summary(self) -> DashboardSummary:
+        # A single statement and snapshot; no document, image or personal payloads.
+        # Project only the small fields consumed by the existing calculation.
+        import json
+        from datetime import date
+        with self._connection_factory() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute("""
+                    SELECT
+                        (SELECT count(*) FROM bravo_shadow.formas_monetarias WHERE excluido_em IS NULL),
+                        (SELECT count(*) FROM bravo_shadow.plano_contas WHERE excluido_em IS NULL),
+                        (SELECT count(*) FROM bravo_shadow.moradores WHERE excluido_em IS NULL),
+                        (SELECT count(*) FROM bravo_shadow.fornecedores WHERE excluido_em IS NULL),
+                        (SELECT count(*) FROM bravo_shadow.empregados WHERE excluido_em IS NULL),
+                        (SELECT count(*) FROM bravo_shadow.documentos WHERE excluido_em IS NULL),
+                        (SELECT coalesce(json_agg(json_build_array(tipo, valor::text, situacao, competencia, liquidacao)), '[]'::json)::text FROM bravo_shadow.financeiro),
+                        (SELECT coalesce(json_agg(json_build_array(quantidade, minimo, maximo, status)), '[]'::json)::text FROM bravo_shadow.estoque WHERE excluido_em IS NULL)
+                """)
+                row = cursor.fetchone()
+        titulos = [SimpleNamespace(tipo=t, valor=Decimal(v), situacao=s,
+                    competencia=date.fromisoformat(c) if c else None,
+                    liquidacao=date.fromisoformat(l) if l else None)
+                   for t, v, s, c, l in json.loads(row[6])]
+        produtos = [SimpleNamespace(quantidade=q, minimo=mn, maximo=mx, status=s)
+                    for q, mn, mx, s in json.loads(row[7])]
+        return self._summarize(row[:6], titulos, produtos)
+
+    @staticmethod
+    def _summarize(counts, titulos, produtos) -> DashboardSummary:
+        formas, contas, moradores, fornecedores, empregados, documentos = counts
         receber = [item for item in titulos if item.tipo == "Receber"]
         pagar = [item for item in titulos if item.tipo == "Pagar"]
         valor_receber = sum((item.valor for item in receber), Decimal("0.00"))
@@ -117,15 +157,15 @@ class DashboardService:
                              "sem_data": omitted, "meses_omitidos": max(0, len(keys) - 24)}
 
         return DashboardSummary(
-            total_formas_monetarias=len(formas),
-            total_contas_plano=len(contas),
+            total_formas_monetarias=formas,
+            total_contas_plano=contas,
             total_titulos_financeiros=len(titulos),
             total_produtos_estoque=len(produtos),
             **{f"estoque_{key}": value for key, value in stock.items()},
-            total_moradores=len(moradores),
-            total_fornecedores=len(fornecedores),
-            total_empregados=len(empregados),
-            total_documentos=len(documentos),
+            total_moradores=moradores,
+            total_fornecedores=fornecedores,
+            total_empregados=empregados,
+            total_documentos=documentos,
             total_titulos_receber=len(receber),
             total_titulos_pagar=len(pagar),
             valor_receber=valor_receber,
