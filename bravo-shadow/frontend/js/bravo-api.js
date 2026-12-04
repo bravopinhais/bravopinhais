@@ -284,6 +284,18 @@ export function createBravoApiClient({ apiBase, getAuthorizationHeader, onExpire
       }
     }
 
+    // Bound both response headers and body consumption, while respecting navigation cancellation.
+    const controller = new AbortController();
+    const parentSignal = options.signal;
+    const cancel = () => controller.abort();
+    if (parentSignal?.aborted) cancel();
+    else parentSignal?.addEventListener("abort", cancel, {once:true});
+    let timedOut = false;
+    const timeout = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, method === "GET" ? 20000 : 60000);
+    try {
     let response;
     try {
       response = await fetch(normalizePath(path, base), {
@@ -293,7 +305,7 @@ export function createBravoApiClient({ apiBase, getAuthorizationHeader, onExpire
         cache: "no-store",
         credentials: browserSession ? "same-origin" : "omit",
         referrerPolicy: "no-referrer",
-        signal: options.signal,
+        signal: controller.signal,
         redirect: "error",
       });
     } catch (error) {
@@ -322,15 +334,31 @@ export function createBravoApiClient({ apiBase, getAuthorizationHeader, onExpire
       throw new BravoApiError(detail, { status: response.status, requestId });
     }
 
-    if (options.responseType === "blob") return response.blob();
-    if (options.responseType === "text") return response.text();
+    if (options.responseType === "blob") return await response.blob();
+    if (options.responseType === "text") return await response.text();
     if (contentType.includes("application/json")) {
-      try { const result = await response.json(); if (cadastro) showSaveFeedback("✓ Cadastro salvo com sucesso!"); return result; } catch {
+      try { const result = await response.json(); if (cadastro) showSaveFeedback("✓ Cadastro salvo com sucesso!"); return result; } catch (error) {
+        if (controller.signal.aborted) throw error;
         throw new BravoApiError("A API retornou uma resposta inválida.", { status: response.status, requestId });
       }
     }
     if (cadastro) showSaveFeedback("✓ Cadastro salvo com sucesso!");
     return null;
+    } catch (error) {
+      if (parentSignal?.aborted) throw error;
+      if (timedOut) {
+        if (method !== "GET") {
+          const message = "A confirmação demorou. Confira o histórico ou o cadastro antes de repetir a operação.";
+          if (cadastro) showSaveFeedback(message, true);
+          throw new BravoApiError(message, {status: 504});
+        }
+        throw new BravoApiError("A consulta demorou além do esperado. Tente novamente.", {status: 504});
+      }
+      throw error;
+    } finally {
+      clearTimeout(timeout);
+      parentSignal?.removeEventListener("abort", cancel);
+    }
   }
 
   return Object.freeze({
