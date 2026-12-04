@@ -197,6 +197,7 @@ def create_app(
         fornecedores=services.fornecedores,
         empregados=services.empregados,
         documentos=services.documentos,
+        connection_factory=postgres_connection_factory if selected_backend == "postgres" else None,
     )
 
     application.include_router(auth_router)
