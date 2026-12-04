@@ -91,3 +91,55 @@ def test_migration_factory_is_lazy_and_uses_distinct_application_name(monkeypatc
             },
         )
     ]
+
+
+def test_optional_pool_preserves_transaction_and_reuses_connection(monkeypatch):
+    monkeypatch.setenv("BRAVO_CONNECTION_POOL", "1")
+    calls = []
+
+    class Connection:
+        def commit(self):
+            calls.append("commit")
+
+        def rollback(self):
+            calls.append("rollback")
+
+    connection = Connection()
+
+    class Pool:
+        @staticmethod
+        def check_connection(conn):
+            pass
+
+        def __init__(self, conninfo, **kwargs):
+            assert kwargs["min_size"] == 0
+            assert kwargs["max_size"] == 3
+            assert kwargs["open"] is False
+            calls.append("pool")
+
+        def open(self):
+            calls.append("open")
+
+        def getconn(self):
+            calls.append("borrow")
+            return connection
+
+        def putconn(self, conn):
+            assert conn is connection
+            calls.append("return")
+
+    monkeypatch.setitem(sys.modules, "psycopg_pool", SimpleNamespace(ConnectionPool=Pool))
+    factory = create_postgres_connection_factory("postgresql://local:local@localhost/test")
+    assert calls == []
+    with factory():
+        pass
+    with pytest.raises(ValueError):
+        with factory():
+            raise ValueError("test rollback")
+    lease = factory()
+    lease.close()
+    lease.close()
+    assert calls == ["pool", "open", "borrow", "commit", "return",
+                     "borrow", "rollback", "return", "borrow", "return"]
+    with pytest.raises(RuntimeError):
+        lease.commit()
