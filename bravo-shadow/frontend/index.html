@@ -574,6 +574,7 @@ async function councilLoad(api){
  }catch(error){
   if(error?.name==="AbortError"||sequence!==councilRequestSequence)return;
   councilItems=[];councilRenderRows();councilStatus(error?.status===403?"Seu perfil não tem permissão para esta ação.":error?.status===401?"Sessão expirada. Entre novamente.":(error?.message||"Não foi possível consultar o conselho."),"err");
+  offerReadRetry("council-status","condominio",error,()=>{if(api===councilApiClient)return councilLoad(api);});
  }
 }
 async function councilSave(event){
@@ -741,7 +742,8 @@ async function fornecedoresLoad(api){
  }catch(error){
   if(error?.name==="AbortError"||sequence!==fornecedoresRequestSequence)return false;
   fornecedoresItems=[];fornecedoresRenderRows();
-  fornecedoresSetStatus(error?.status===403?"Seu perfil não tem permissão para esta ação.":error?.status===401?"Sessão expirada. Entre novamente.":error?.status===503?"Consulta temporariamente indisponível.":(error?.message||"Não foi possível consultar fornecedores."),"err");return false;
+  fornecedoresSetStatus(error?.status===403?"Seu perfil não tem permissão para esta ação.":error?.status===401?"Sessão expirada. Entre novamente.":error?.status===503?"Consulta temporariamente indisponível.":(error?.message||"Não foi possível consultar fornecedores."),"err");
+  offerReadRetry("for-status","fornecedores",error,()=>{if(api===fornecedoresApiClient)return fornecedoresLoad(api);});return false;
  }
 }
 async function fornecedoresSave(event){
@@ -861,7 +863,10 @@ async function acertoEstoqueLoad(api){
   }
  }
  acertoEstoqueRenderHistory();acertoEstoqueApplyPermissions();
- if(problems.length)acertoEstoqueSetStatus("ace-status",problems.join(" · "),"err");
+ if(problems.length){acertoEstoqueSetStatus("ace-status","Não foi possível carregar todos os dados do estoque.","err");
+  const error=results.find(x=>x.result.error&&![401,403].includes(x.result.error.status))?.result.error;
+  if(error||results.every(x=>!x.result.error))offerReadRetry("ace-status","acerto_estoque",error,()=>{if(api===acertoEstoqueApiClient)return acertoEstoqueLoad(api);});
+ }
  else acertoEstoqueSetStatus("ace-status","Catálogos e histórico carregados conforme suas permissões.","ok");
  if(acertoEstoqueCan("acertos_estoque","read"))acertoEstoqueSetStatus("ace-history-status",acertoEstoqueItems.length+" movimentação(ões) carregada(s).","ok");
  acertoEstoqueUpdateHint();return problems.length===0;
@@ -1583,6 +1588,7 @@ async function empregadosLoad(api){
   if(error?.name==="AbortError"||sequence!==empregadosRequestSequence)return;
   empregadosItems=[];empregadosRenderRows();
   empregadosSetStatus(error?.status===403?"Seu perfil não tem permissão para esta ação.":error?.status===401?"Sessão expirada. Entre novamente.":(error?.message||"Não foi possível consultar empregados."),"err");
+  offerReadRetry("emp-status","empregados",error,()=>{if(api===empregadosApiClient)return empregadosLoad(api);});
  }
 }
 async function empregadosSave(event){
@@ -2912,6 +2918,7 @@ async function usuariosLoad(api=usuariosApiClient){
   if(controller.signal.aborted||sequence!==usuariosSequence)return;
   usuariosItems=[];usuariosRenderRows();
   usuariosStatus(error?.status===403?"Acesso não autorizado.":error?.status===401?"Sessão expirada. Entre novamente.":error?.status===503?"Consulta temporariamente indisponível.":(error?.message||"Não foi possível consultar usuários."),"err");
+  offerReadRetry("usr-status","usuarios",error,()=>{if(api===usuariosApiClient)return usuariosLoad(api);});
  }finally{if(usuariosController===controller)usuariosController=null;usuariosApplyPermissions();}
 }
 function usuariosResetForm(){
@@ -3179,6 +3186,7 @@ async function configuracoesLoad(api){
   if(error?.name==="AbortError"||sequence!==configuracoesSequence)return;
   configuracoesItems=[];configuracoesRenderRows();
   configuracoesStatus(error?.status===403?"Seu perfil não possui autorização para consultar configurações.":error?.status===401?"Sessão expirada. Entre novamente.":(error?.message||"Não foi possível consultar os módulos."),"err");
+  offerReadRetry("config-status","configuracoes",error,()=>{if(api===configuracoesApiClient)return configuracoesLoad(api);});
  }
 }
 async function configuracoesSetModule(key,enabled){
@@ -3492,6 +3500,7 @@ async function catalogLoad(api){
    if(key==="categorias")categoriesItems=[];else reasonsItems=[];
    catalogRenderRows(tbody,[],"Não foi possível carregar os registros.");
    catalogStatus(statusId,error?.status===403?"Acesso não autorizado.":error?.status===401?"Sessão expirada.":(error?.message||"Falha na consulta."),"err");
+   offerReadRetry(statusId,"categorias",error,()=>{if(api===catalogApiClient)return catalogLoad(api);});
   }
  }));
 }
