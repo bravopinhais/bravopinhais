@@ -12,6 +12,7 @@ from typing import Any
 
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from starlette.concurrency import run_in_threadpool
 
 from app.core.authorization import AuthenticatedPrincipal
 from app.modules.usuarios.service import UsuariosService
@@ -136,7 +137,7 @@ async def get_current_principal(
         request.app.state, "google_token_verifier", verify_google_id_token
     )
     try:
-        claims = verifier(token)
+        claims = await run_in_threadpool(verifier, token)
     except RuntimeError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -149,4 +150,4 @@ async def get_current_principal(
             headers={"WWW-Authenticate": "Bearer"},
         ) from exc
 
-    return principal_from_google_claims(claims, request.app.state.services.usuarios)
+    return await run_in_threadpool(principal_from_google_claims, claims, request.app.state.services.usuarios)
