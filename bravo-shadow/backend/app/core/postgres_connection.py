@@ -11,7 +11,7 @@ def create_postgres_connection_factory(
     """Cria uma fábrica DB-API Psycopg sem abrir conexão durante o startup.
 
     A URL é lida somente no backend. Nenhuma credencial é embutida no código
-    ou enviada ao frontend. Cada chamada da fábrica abre uma conexão nova.
+    ou enviada ao frontend. Por padrão cada chamada abre uma conexão nova; o pool é opcional.
     """
     conninfo = (database_url or os.getenv("BRAVO_DATABASE_URL", "")).strip()
     if not conninfo:
@@ -37,7 +37,68 @@ def create_postgres_connection_factory(
             application_name="bravo-shadow-api",
         )
 
-    return connect_once
+    if os.getenv("BRAVO_CONNECTION_POOL", "").strip() != "1":
+        return connect_once
+
+    # Optional and lazy: one small pool per server instance.
+    # Existing callers retain their commit/rollback/close contract.
+    from threading import Lock
+    from psycopg_pool import ConnectionPool
+
+    lock = Lock()
+    pool = None
+
+    class Lease:
+        def __init__(self, owner, connection):
+            self._owner = owner
+            self._connection = connection
+
+        def __getattr__(self, name):
+            if self._connection is None:
+                raise RuntimeError("Conexão já devolvida.")
+            return getattr(self._connection, name)
+
+        def close(self):
+            connection = self._connection
+            if connection is None:
+                return
+            self._connection = None
+            self._owner.putconn(connection)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, traceback):
+            try:
+                if exc_type is None:
+                    self.commit()
+                else:
+                    self.rollback()
+            finally:
+                self.close()
+            return False
+
+    def borrow():
+        nonlocal pool
+        with lock:
+            if pool is None:
+                pool = ConnectionPool(
+                    conninfo,
+                    kwargs={"connect_timeout": 5, "application_name": "bravo-shadow-api"},
+                    min_size=0,
+                    max_size=3,
+                    timeout=6,
+                    max_idle=60,
+                    max_lifetime=600,
+                    max_waiting=12,
+                    check=ConnectionPool.check_connection,
+                    open=False,
+                )
+                pool.open()
+            owner = pool
+        return Lease(owner, owner.getconn())
+
+    return borrow
 
 
 def create_migration_postgres_connection_factory(
