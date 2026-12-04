@@ -1227,11 +1227,18 @@ function estoqueExportSector(){
  const a=document.createElement("a");a.href=url;a.download="sgcondo-estoque-"+new Date().toISOString().slice(0,10)+".csv";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
  estoqueSetStatus(items.length+" produto(s) exportado(s).","ok");
 }
-function estoqueChecklist(){
+async function estoqueChecklist(){
  if(!estoqueApiClient||!estoqueCan("read"))return;
+ const openingApi=estoqueApiClient, openingButton=document.getElementById("est-checklist");
+ if(!estoqueItems.length){
+  if(openingButton)openingButton.disabled=true;
+  await estoqueLoad(openingApi);
+  if(!openingButton?.isConnected||openingApi!==estoqueApiClient||moduloAtual!=="estoque")return;
+  estoqueApplyPermissions();
+ }
  const items=estoqueItems.filter(i=>i.status!=="Inativo");
  const sectors=[...new Set(items.map(i=>i.setor||"Geral / Não definido"))].sort((a,b)=>a.localeCompare(b,"pt-BR"));
- if(!sectors.length){estoqueSetStatus("Nenhum produto ativo disponível para checklist.","err");return;}
+ if(!sectors.length){estoqueSetStatus("Nenhum produto ativo disponível para checklist. Confira se a lista de produtos foi carregada.","err");return;}
  const old=document.getElementById("est-checklist-dialog");if(old)old.remove();
  const dialog=document.createElement("dialog");dialog.id="est-checklist-dialog";
  Object.assign(dialog.style,{width:"min(760px,94vw)",maxHeight:"90vh",overflow:"auto",background:"var(--panel,#171b22)",color:"var(--text,#e5e7eb)",border:"1px solid var(--line,#475569)",borderRadius:"16px",padding:"20px"});
@@ -1292,8 +1299,8 @@ function estoqueChecklist(){
  const chosenModel=()=>models.find(m=>String(m.id)===modelSelect.value);
  const syncModels=()=>{
   const active=modelAllowed()&&!modelBusy&&modelReady;
-  modelSelect.disabled=!active;modelLoad.disabled=!active||!chosenModel();
-  modelNew.disabled=!active||!estoqueCan("create")||!globalThis.crypto?.randomUUID;
+  modelSelect.disabled=!modelAllowed()||modelBusy;modelLoad.disabled=!active||!chosenModel();
+  modelNew.disabled=!modelAllowed()||modelBusy||!estoqueCan("create")||!globalThis.crypto?.randomUUID;
   modelEdit.disabled=modelDisable.disabled=!active||!chosenModel()||!estoqueCan("update");
  };
  const refreshModels=async(prefer="")=>{
@@ -1313,7 +1320,13 @@ function estoqueChecklist(){
   }catch(error){modelReady=false;modelMessage.textContent="Não foi possível consultar os modelos.";}
   finally{modelBusy=false;syncModels();}
  };
- modelSelect.onchange=syncModels;
+ modelSelect.onchange=()=>{
+  syncModels();
+  if(modelSelect.value===""){
+   if([...checks.values()].some(v=>v.quantity!==""||v.status||v.notes)&&!confirm("Iniciar um novo checklist e limpar a conferência atual?"))return;
+   checks.clear();preview();modelMessage.textContent="Novo checklist. Selecione os produtos e preencha a conferência.";
+  }
+ };
  modelLoad.onclick=()=>{
   if(!modelAllowed()||modelBusy)return;const m=chosenModel();if(!m)return;
   if(!sectors.includes(m.setor)){modelMessage.textContent="O setor deste modelo não possui produtos ativos.";return;}
@@ -1324,7 +1337,7 @@ function estoqueChecklist(){
   modelMessage.textContent=count+" produto(s) selecionado(s)."+(count<wanted.size?" Alguns produtos não estão mais disponíveis neste setor.":"");
  };
  const saveModel=async(editing)=>{
-  if(!modelAllowed()||modelBusy||!modelReady||!estoqueCan(editing?"update":"create"))return;
+  if(!modelAllowed()||modelBusy||(editing&&!modelReady)||!estoqueCan(editing?"update":"create"))return;
   const existing=editing?chosenModel():null;if(editing&&!existing)return;
   const products=selected().filter(i=>checks.get(i.id)?.include).map(i=>String(i.id));
   if(!products.length){modelMessage.textContent="Selecione pelo menos um produto.";return;}
