@@ -1092,6 +1092,7 @@ async function estoqueLoad(api){
  }catch(error){
   if(error?.name==="AbortError"||sequence!==estoqueRequestSequence)return;
   estoqueItems=[];estoqueRenderRows();estoqueSetStatus(error?.status===403?"Seu perfil não tem permissão para esta ação.":error?.status===401?"Sessão expirada. Entre novamente.":(error?.message||"Não foi possível consultar o estoque."),"err");
+  offerReadRetry("est-status","estoque",error,()=>{if(api===estoqueApiClient)return estoqueLoad(api);});
  }
 }
 async function estoquePreparePhoto(file){
@@ -1850,6 +1851,7 @@ async function moradoresLoad(api){
  }catch(error){
   if(error?.name==="AbortError"||sequence!==moradoresRequestSequence)return;
   moradoresLoaded=false;moradoresItems=[];moradoresRenderRows();moradoresSetStatus(error?.status===403?"Seu perfil não tem permissão para esta ação.":error?.status===401?"Sessão expirada. Entre novamente.":(error?.message||"Não foi possível consultar moradores."),"err");
+  offerReadRetry("mor-status","moradores",error,()=>{if(api===moradoresApiClient)return moradoresLoad(api);});
  }
 }
 function moradoresOwnerFields(){
@@ -2602,6 +2604,20 @@ function renderDashboardMonthly(data){
   }
  }
 }
+// Retry only reads, without rebuilding the module or clearing its form.
+function offerReadRetry(statusId, moduleId, error, retry){
+ if(error?.status===401||error?.status===403||error?.name==="AbortError")return;
+ const status=document.getElementById(statusId);
+ if(!status||moduloAtual!==moduleId)return;
+ const button=document.createElement("button");
+ button.type="button";button.className="action-btn";button.textContent="Tentar novamente";
+ button.style.marginInlineStart="8px";
+ button.addEventListener("click",()=>{
+  if(!button.isConnected||moduloAtual!==moduleId)return;
+  button.remove();void retry();
+ },{once:true});
+ status.append(button);
+}
 async function loadDashboardSummary(api){
  const status=document.getElementById("dashboard-status");
  if(!status||!api||typeof api.get!=="function")return;
@@ -2652,6 +2668,7 @@ async function loadDashboardSummary(api){
     :(error?.message||"Não foi possível consultar o Dashboard.");
   status.textContent=message;
   status.className="api-status err";
+  offerReadRetry("dashboard-status","dashboard",error,()=>{if(api===dashboardApiClient)return loadDashboardSummary(api);});
  }
 }
 function dashboardView(){
@@ -3635,7 +3652,8 @@ function documentosRenderCategories(){
 async function documentosLoad(api){
  const sequence=++documentosRequestSequence;documentosRequestController?.abort();documentosRequestController=new AbortController();documentosLoaded=false;documentosItems=[];documentosRenderRows();documentosSetStatus("Consultando documentos autorizados…");
  try{const items=await api.get("/api/v1/documentos",{signal:documentosRequestController.signal});if(sequence!==documentosRequestSequence||moduloAtual!=="documentos")return;if(api!==documentosApiClient)return;documentosItems=documentosValidateMetadata(items);documentosLoaded=true;documentosRenderCategories();documentosRenderRows();documentosSetStatus("Lista atualizada. O conteúdo só é consultado ao baixar.","ok");}
- catch(error){if(error?.name==="AbortError"||sequence!==documentosRequestSequence)return;documentosSetStatus(error?.status===403?"Seu perfil não tem permissão para esta ação.":error?.status===401?"Sessão expirada. Entre novamente.":(error?.message||"Não foi possível consultar documentos."),"err");}
+ catch(error){if(error?.name==="AbortError"||sequence!==documentosRequestSequence)return;documentosSetStatus(error?.status===403?"Seu perfil não tem permissão para esta ação.":error?.status===401?"Sessão expirada. Entre novamente.":(error?.message||"Não foi possível consultar documentos."),"err");
+  offerReadRetry("documentos-status","documentos",error,()=>{if(api===documentosApiClient)return documentosLoad(api);});}
 }
 async function documentosLoadCategories(api){
  if(!hasBravoCapability("categorias:read"))return;const sequence=++documentosCategorySequence;documentosCategoryController?.abort();documentosCategoryController=new AbortController();
