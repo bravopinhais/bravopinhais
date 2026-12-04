@@ -3988,14 +3988,7 @@ function trashView(){
 function openModule(id){
  const item=modules[id];if(!item)return;
  const preview=document.getElementById("documentos-preview");if(preview?.open)preview.close();
- if(bravoCurrentUser&&!canReadBravoModule(id)){
-  moduloAtual=id;
-  document.getElementById("breadcrumb").textContent=item.name;
-  document.getElementById("page-title").textContent=item.title;
-  document.getElementById("page-subtitle").textContent=item.desc;
-  document.getElementById("view").innerHTML='<section class="panel module-view" role="alert"><div><div class="big-icon">⛨</div><span class="eyebrow">Acesso restrito</span><h2>Permissão de consulta não concedida</h2><p>Seu perfil não possui permissão para visualizar este módulo. Solicite a revisão do acesso a um administrador.</p><span class="tag">Acesso restrito</span></div></section>';
-  return;
- }
+
  moduloAtual=id;
  if(id!=="moradores"&&moradoresRequestController){moradoresRequestSequence++;moradoresRequestController.abort();moradoresRequestController=null;}
  if(id!=="estoque")estoqueStopPhotoObserver();
@@ -4009,6 +4002,14 @@ function openModule(id){
  if(id!=="configuracoes"&&configuracoesController){configuracoesSequence++;configuracoesController.abort();configuracoesController=null;}
  if(id!=="usuarios"&&usuariosController){usuariosSequence++;usuariosController.abort();usuariosController=null;}
  if(id!=="dashboard"){dashboardSummaryData=null;dashboardRequestSequence+=1;dashboardRequestController?.abort();dashboardRequestController=null;}if(id!=="financeiro"){financeiroRequestSequence+=1;financeiroRequestController?.abort();financeiroRequestController=null;}if(id!=="plano_contas"){planoContasRequestSequence+=1;planoContasRequestController?.abort();planoContasRequestController=null;}if(id!=="contas_bancarias"){contasBancariasRequestSequence+=1;contasBancariasRequestController?.abort();contasBancariasRequestController=null;}if(id!=="formas_monetarias"){formasMonetariasRequestSequence+=1;formasMonetariasRequestController?.abort();formasMonetariasRequestController=null;}if(id!=="relatorios"){relatoriosRequestSequence+=1;relatoriosRequestController?.abort();relatoriosRequestController=null;}if(id!=="compras_consumo"){comprasConsumoSequence+=1;comprasConsumoController?.abort();comprasConsumoController=null;}if(id!=="documentos"){documentosRequestSequence++;documentosCategorySequence++;documentosDownloadSequence++;documentosRequestController?.abort();documentosCategoryController?.abort();documentosDownloadController?.abort();documentosRequestController=null;documentosCategoryController=null;documentosDownloadController=null;}
+ if(bravoCurrentUser&&!canReadBravoModule(id)){
+  moduloAtual=id;
+  document.getElementById("breadcrumb").textContent=item.name;
+  document.getElementById("page-title").textContent=item.title;
+  document.getElementById("page-subtitle").textContent=item.desc;
+  document.getElementById("view").innerHTML='<section class="panel module-view" role="alert"><div><div class="big-icon">⛨</div><span class="eyebrow">Acesso restrito</span><h2>Permissão de consulta não concedida</h2><p>Seu perfil não possui permissão para visualizar este módulo. Solicite a revisão do acesso a um administrador.</p><span class="tag">Acesso restrito</span></div></section>';
+  return;
+ }
  document.querySelectorAll("[data-module]").forEach(el=>{if(el.closest("#navigation")){if(el.dataset.module===id)el.setAttribute("aria-current","page");else el.removeAttribute("aria-current")}});
  document.getElementById("breadcrumb").textContent=item.name;
  document.getElementById("page-title").textContent=item.title;
@@ -4040,7 +4041,7 @@ function openModule(id){
 }
 document.addEventListener("click",event=>{
  const nav=event.target.closest("[data-module]");
- if(nav){openModule(nav.dataset.module);return}
+ if(nav){if(nav.dataset.module!==moduloAtual)openModule(nav.dataset.module);return}
 });
 window.addEventListener("hashchange",()=>{
  const id=location.hash.slice(1);
