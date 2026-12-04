@@ -786,7 +786,7 @@ let acertoEstoqueApiClient=null,acertoEstoqueItems=[],acertoEstoqueProducts=[],a
 function acertoEstoqueCan(key,action){return hasBravoCapability(key+":"+action);}
 function acertoEstoqueSetStatus(id,message,kind=""){const node=document.getElementById(id);if(node){node.textContent=message;node.className="api-status"+(kind?" "+kind:"");}}
 function acertoEstoqueApplyPermissions(){
- const canCreate=acertoEstoqueCan("acertos_estoque","create"),canRead=acertoEstoqueCan("acertos_estoque","read");
+ const canCreate=Boolean(acertoEstoqueApiClient)&&acertoEstoqueCan("acertos_estoque","create"),canRead=acertoEstoqueCan("acertos_estoque","read");
  const productRead=acertoEstoqueCan("estoque","read"),reasonRead=acertoEstoqueCan("motivos_estoque","read");
  for(const id of ["ace-tipo","ace-qtd"]){const node=document.getElementById(id);if(node)node.disabled=!canCreate;}
  const product=document.getElementById("ace-produto");if(product)product.disabled=!canCreate||!productRead||!acertoEstoqueProducts.length;
@@ -814,6 +814,7 @@ function acertoEstoqueRenderHistory(){
 async function acertoEstoqueLoad(api){
  const sequence=++acertoEstoqueSequence;acertoEstoqueController?.abort();acertoEstoqueController=new AbortController();const signal=acertoEstoqueController.signal;
  acertoEstoqueProducts=[];acertoEstoqueReasons=[];acertoEstoqueItems=[];
+ acertoEstoqueApplyPermissions();
  acertoEstoqueFillSelect("ace-produto",[],"Carregando produtos…",x=>x.item);acertoEstoqueFillSelect("ace-motivo",[],"Carregando motivos…",x=>x.nome);
  const jobs=[];
  if(acertoEstoqueCan("estoque","read"))jobs.push(["products",api.get("/api/v1/estoque/resumo-produtos",{signal})]);else{acertoEstoqueProducts=[];acertoEstoqueSetStatus("ace-status","Seu perfil não tem permissão para esta ação.","err");}
@@ -821,7 +822,7 @@ async function acertoEstoqueLoad(api){
  if(acertoEstoqueCan("acertos_estoque","read"))jobs.push(["history",api.get("/api/v1/acertos-estoque",{signal})]);else{acertoEstoqueItems=[];acertoEstoqueSetStatus("ace-history-status","Seu perfil não tem permissão para esta ação.","err");}
  acertoEstoqueSetStatus("ace-status","Carregando produtos, motivos e histórico…");
  const results=await Promise.all(jobs.map(async([key,promise])=>({key,result:await promise.then(value=>({value})).catch(error=>({error}))})));
- if(sequence!==acertoEstoqueSequence||moduloAtual!=="acertos_estoque")return;
+ if(sequence!==acertoEstoqueSequence||moduloAtual!=="acerto_estoque")return;
  const problems=[];
  for(const {key,result} of results){
   if(result.error){if(result.error?.name==="AbortError")return;problems.push(result.error?.status===403?"Acesso negado a "+key:result.error?.status===401?"Sessão expirada":"Falha ao consultar "+key);continue;}
@@ -890,6 +891,10 @@ function acertoEstoqueView(){
   <div class="data-table-wrap"><table class="data-table record-cards" role="table"><caption>Movimentações registradas</caption><thead><tr><th scope="col">Data / Hora</th><th scope="col">Tipo</th><th scope="col">Produto</th><th scope="col">Quantidade</th><th scope="col">Motivo</th><th scope="col">Ações</th></tr></thead><tbody id="ace-rows"><tr><td colspan="6" class="empty-state">Aguardando consulta autenticada. Nenhuma movimentação fictícia será exibida.</td></tr></tbody></table></div>
  </section>
  <p class="form-hint">Para corrigir um acerto registrado, faça um novo movimento que compense a diferença.</p>`;
+ document.getElementById("ace-form").addEventListener("submit",acertoEstoqueSave);
+ for(const id of ["ace-tipo","ace-produto"])document.getElementById(id).addEventListener("change",acertoEstoqueUpdateHint);
+ acertoEstoqueApplyPermissions();
+ if(acertoEstoqueApiClient)void acertoEstoqueLoad(acertoEstoqueApiClient);
 }
 let estoqueApiClient=null,estoqueItems=[],estoqueRequestSequence=0,estoqueRequestController=null,estoqueEditingId=null;
 function estoqueCan(action){return hasBravoCapability("estoque:"+action);}
@@ -1412,6 +1417,7 @@ function estoqueView(){
  view.innerHTML=`<section class="panel">
   <div class="api-toolbar"><div><strong style="font-size:13px">Estoque & Inventário</strong><div class="api-status" id="est-status" role="status" aria-live="polite">Aguardando acesso</div></div><span class="tag">Controle de materiais</span></div>
   <div class="notice" style="margin:14px 0 18px"><div class="notice-icon">▥</div><div><strong>Cadastro, identificação e níveis de estoque</strong><p>Cadastro com marca, linha, fabricante e data de cadastro, além de etiqueta/código, setor, unidade, foto, quantidade e limites. O saldo de produtos com movimentações deve ser alterado exclusivamente pelo módulo Acerto de Estoque.</p></div></div>
+  <div class="api-toolbar" style="margin:12px 0 20px;flex-wrap:wrap"><div><strong>Checklist e vistorias</strong><div class="api-status">Conferência por setor, entrega e devolução</div></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button id="est-checklist" class="action-btn primary" type="button" disabled>Novo checklist de vistoria</button><button id="est-history" class="action-btn" type="button" disabled>Histórico de vistorias</button></div></div>
   <div class="section-head"><h2>Novo item / produto</h2><span>Cadastro ampliado</span></div>
   <form class="api-form" id="est-form" style="grid-template-columns:repeat(2,minmax(0,1fr))">
    <div class="field"><label for="est-item">Item / descrição</label><input id="est-item" name="item" required maxlength="180" disabled></div>
@@ -1438,7 +1444,7 @@ function estoqueView(){
   <p class="form-hint">Quantidades aceitam até três casas decimais; valor unitário, duas. A edição de saldo com histórico de movimentações é bloqueada pelo serviço. Fotos JPEG, PNG e WebP de até 10 MB são redimensionadas e compactadas antes de salvar. A foto anterior é mantida se não houver seleção de novo arquivo.</p>
  </section>
  <section class="panel" style="margin-top:16px">
-  <div class="api-toolbar"><div><strong style="font-size:13px">Visão geral do inventário</strong><div class="api-status">Indicadores dependem da consulta autenticada</div></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button id="est-checklist" class="action-btn" type="button" disabled>Checklist de vistoria</button><button id="est-history" class="action-btn" type="button" disabled>Histórico de vistorias</button><button id="est-export" class="action-btn" type="button" disabled>Exportar CSV</button><button id="est-labels" class="action-btn" type="button" disabled>Imprimir etiquetas</button></div></div>
+  <div class="api-toolbar"><div><strong style="font-size:13px">Visão geral do inventário</strong><div class="api-status">Indicadores dependem da consulta autenticada</div></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button id="est-export" class="action-btn" type="button" disabled>Exportar CSV</button><button id="est-labels" class="action-btn" type="button" disabled>Imprimir etiquetas</button></div></div>
   <details style="margin:12px 0"><summary style="cursor:pointer;font-weight:700">Alertas inteligentes de estoque</summary><div id="est-smart-alerts" aria-live="polite" style="font-size:12px"></div></details>
   <div class="stats-grid" style="margin:12px 0"><div class="stat-card"><span>Estoque adequado</span><strong id="est-count-ok">—</strong></div><div class="stat-card"><span>Estoque crítico</span><strong id="est-count-low">—</strong></div><div class="stat-card"><span>Estoque excedente</span><strong id="est-count-high">—</strong></div></div>
   <div class="api-form" style="grid-template-columns:repeat(3,minmax(0,1fr));align-items:end">
