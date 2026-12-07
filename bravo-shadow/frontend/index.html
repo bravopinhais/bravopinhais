@@ -2677,7 +2677,10 @@ window.addEventListener("bravo:session-ready",event=>{
  if(!api||typeof api.get!=="function")return;
  if(dashboardApiClient!==api)dashboardSummaryData=null;
  dashboardApiClient=api;
- if(moduloAtual==="dashboard")void loadDashboardSummary(api);
+ if(moduloAtual==="dashboard"&&canReadBravoModule("dashboard")){
+  if(!document.getElementById("dashboard-status"))dashboardView();
+  void loadDashboardSummary(api);
+ }
 });
 window.addEventListener("bravo:session-ended",()=>{
  dashboardApiClient=null;
