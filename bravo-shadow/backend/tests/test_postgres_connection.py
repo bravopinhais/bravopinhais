@@ -143,3 +143,14 @@ def test_optional_pool_preserves_transaction_and_reuses_connection(monkeypatch):
                      "borrow", "rollback", "return", "borrow", "return"]
     with pytest.raises(RuntimeError):
         lease.commit()
+
+
+def test_missing_optional_pool_does_not_prevent_startup(monkeypatch):
+    monkeypatch.setenv("BRAVO_CONNECTION_POOL", "1")
+    monkeypatch.setitem(sys.modules, "psycopg_pool", None)
+    sentinel = object()
+    monkeypatch.setitem(sys.modules, "psycopg", SimpleNamespace(
+        connect=lambda *args, **kwargs: sentinel
+    ))
+    factory = create_postgres_connection_factory("postgresql://local:local@localhost/test")
+    assert factory() is sentinel
