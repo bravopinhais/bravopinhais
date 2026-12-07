@@ -195,16 +195,31 @@ export async function initializeGoogleSession({
     context: "signin",
   });
 
-  googleId.renderButton(buttonElement, {
-    type: "standard",
-    theme: "outline",
-    size: "large",
-    text: "signin_with",
-    shape: "rectangular",
-    logo_alignment: "center",
-    locale: "pt-BR",
-    width: Math.min(400, buttonElement.clientWidth || 320),
-  });
+  let renderedWidth = 0;
+  function renderButton() {
+    const width = Math.min(400, buttonElement.clientWidth);
+    if (!width || width === renderedWidth) return;
+
+    // Google adds its own frame margins around the requested button width.
+    buttonElement.replaceChildren();
+    googleId.renderButton(buttonElement, {
+      type: "standard",
+      theme: "outline",
+      size: "large",
+      text: "signin_with",
+      shape: "rectangular",
+      logo_alignment: "center",
+      locale: "pt-BR",
+      width,
+    });
+    renderedWidth = width;
+  }
+
+  renderButton();
+  const resizeObserver = typeof ResizeObserver === "function"
+    ? new ResizeObserver(renderButton)
+    : null;
+  resizeObserver?.observe(buttonElement);
 
   return {
     get user() {
@@ -215,6 +230,7 @@ export async function initializeGoogleSession({
     signOut: clearSession,
     dispose() {
       disposed = true;
+      resizeObserver?.disconnect();
       clearSession();
       buttonElement.replaceChildren();
     },
