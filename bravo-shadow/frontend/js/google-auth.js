@@ -197,11 +197,11 @@ export async function initializeGoogleSession({
 
   googleId.renderButton(buttonElement, {
     type: "standard",
-    theme: "filled_blue",
+    theme: "outline",
     size: "large",
-    text: "continue_with",
-    shape: "pill",
-    logo_alignment: "left",
+    text: "signin_with",
+    shape: "rectangular",
+    logo_alignment: "center",
     locale: "pt-BR",
     width: Math.min(400, buttonElement.clientWidth || 320),
   });
