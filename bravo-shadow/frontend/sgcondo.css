@@ -597,3 +597,25 @@ dialog.panel {
   color: var(--muted);
   font-size: 14px;
 }
+
+/* Workspace refinement: consistent spacing and accessible responsive controls */
+#view .panel { min-width: 0; padding: clamp(16px, 2.2vw, 26px); }
+#view .api-toolbar { flex-wrap: wrap; gap: 12px; }
+#view .api-toolbar > div { min-width: 0; overflow-wrap: anywhere; }
+#view .api-toolbar strong { color: var(--text); }
+#view .record-card-filter { border-color: var(--line); color: var(--text); }
+#view .record-cards tbody tr { border-color: var(--line); }
+#view .record-cards tbody td { overflow-wrap: anywhere; }
+#view .record-cards tbody td[data-record-label]::before { color: var(--muted); }
+#view .field :is(input, select, textarea) { color: var(--text); border-color: var(--line2); }
+#view .field :is(input, textarea)::placeholder { color: var(--muted); opacity: 1; }
+#view .action-btn:not(.primary):not(.danger) { color: var(--text); }
+#view .action-btn.primary { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
+@media (max-width: 700px) {
+  #view .panel { padding: 14px; }
+  #view .api-toolbar { align-items: flex-start; }
+  #view .record-cards tbody tr { padding: 12px; }
+  #view .field :is(input:not([type=checkbox]):not([type=radio]), select, textarea) { font-size: 16px; max-width: 100%; }
+  #view .action-btn { white-space: normal; overflow-wrap: anywhere; }
+  .topbar .top-actions { flex-wrap: wrap; }
+}
