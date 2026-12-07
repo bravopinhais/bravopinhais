@@ -43,7 +43,16 @@ def create_postgres_connection_factory(
     # Optional and lazy: one small pool per server instance.
     # Existing callers retain their commit/rollback/close contract.
     from threading import Lock
-    from psycopg_pool import ConnectionPool
+    try:
+        from psycopg_pool import ConnectionPool
+    except ImportError:
+        # A dependency packaging failure must not prevent the API from starting.
+        # Keep the same PostgreSQL credentials, permissions and audit behavior.
+        import logging
+        logging.getLogger(__name__).warning(
+            "Pool PostgreSQL indisponível; usando conexão direta."
+        )
+        return connect_once
 
     lock = Lock()
     pool = None
